@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="560" viewBox="0 0 900 560">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L0,6 L9,3 z" fill="#2b2f36"/>
+    </marker>
+    <style>
+      .title { font: 700 30px Arial, sans-serif; fill: #111827; }
+      .subtitle { font: 16px Arial, sans-serif; fill: #4b5563; }
+      .box { fill: #f8fafc; stroke: #1f2937; stroke-width: 2.2; rx: 16; }
+      .main { fill: #e0f2fe; stroke: #0369a1; stroke-width: 2.6; rx: 18; }
+      .out { fill: #dcfce7; stroke: #15803d; stroke-width: 2.2; rx: 16; }
+      .loss { fill: #fff7ed; stroke: #c2410c; stroke-width: 2.2; rx: 16; }
+      .text { font: 24px Arial, sans-serif; fill: #111827; text-anchor: middle; dominant-baseline: middle; }
+      .small { font: 17px Arial, sans-serif; fill: #374151; text-anchor: middle; dominant-baseline: middle; }
+      .arrow { stroke: #2b2f36; stroke-width: 2.4; fill: none; marker-end: url(#arrow); }
+      .dash { stroke: #6b7280; stroke-width: 2; fill: none; stroke-dasharray: 7 6; marker-end: url(#arrow); }
+    </style>
+  </defs>
+
+  <text x="450" y="58" class="title" text-anchor="middle">GeoPT Baseline Architecture</text>
+  <text x="450" y="90" class="subtitle" text-anchor="middle">Original GeoPT / Transolver backbone</text>
+
+  <rect x="220" y="155" width="460" height="145" class="main"/>
+  <text x="450" y="205" class="text">GeoPT / Transolver Backbone</text>
+  <text x="450" y="244" class="small">Layers 1-8</text>
+  <text x="450" y="274" class="small">Physics Attention + MLP blocks</text>
+
+  <path d="M450 300 L450 355" class="arrow"/>
+
+  <rect x="285" y="355" width="330" height="74" class="out"/>
+  <text x="450" y="392" class="text">Prediction y_hat</text>
+
+  <path d="M450 429 L450 480" class="arrow"/>
+
+  <rect x="285" y="480" width="330" height="54" class="loss"/>
+  <text x="450" y="507" class="small">Relative L2 loss</text>
+
+  <rect x="54" y="182" width="150" height="92" class="box"/>
+  <text x="129" y="216" class="small">GeoPT</text>
+  <text x="129" y="242" class="small">pretrained</text>
+  <text x="129" y="266" class="small">checkpoint</text>
+  <path d="M204 228 C238 228, 238 228, 220 228" class="dash"/>
+</svg>

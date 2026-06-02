@@ -1,0 +1,11 @@
+{
+  "label": "nasa_geopt_original",
+  "output": "analysis/nasa_case_eval/geopt_original_sampled.csv",
+  "full_mesh": false,
+  "num_cases": 44,
+  "mean_rel_l2": 0.08889031494882974,
+  "median_rel_l2": 0.07101529836654663,
+  "std_rel_l2": 0.04079912116409727,
+  "min_rel_l2": 0.048905689269304276,
+  "max_rel_l2": 0.2417406141757965
+}

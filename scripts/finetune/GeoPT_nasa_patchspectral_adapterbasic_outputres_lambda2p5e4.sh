@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+
+python run.py \
+--gpu 1 \
+--data_path ./nasa_npys \
+--loader NASA \
+--task GeoPT_finetune \
+--dynamics nasa \
+--seed 42 \
+--prompt_mode manual \
+--use_condition_adapter 0 \
+--use_patch_spectral_adapter 1 \
+--patch_spectral_train_mode joint_finetune \
+--patch_spectral_output_mode output_residual \
+--patch_spectral_feature_mode adapter_basic \
+--patch_spectral_transform dct \
+--patch_spectral_low_freq_modes 6 \
+--patch_spectral_layers 6 \
+--patch_spectral_k 16 \
+--patch_spectral_q_dim 14 \
+--patch_spectral_hidden 64 \
+--patch_spectral_z_dim 64 \
+--patch_spectral_knn_chunk 512 \
+--patch_spectral_candidate_size 8192 \
+--patch_spectral_nasa_stream_eta 0.5 \
+--lambda_patch_spectral 2.5e-4 \
+--geotype unstructured \
+--space_dim 3 \
+--fun_dim 11 \
+--out_dim 1 \
+--normalize 0 \
+--model Transolver \
+--n_hidden 256 \
+--n_heads 8 \
+--n_layers 8 \
+--mlp_ratio 2 \
+--slice_num 32 \
+--ntrain 105 \
+--ntest 44 \
+--batch-size 1 \
+--epochs 200 \
+--lr 3e-4 \
+--max_grad_norm 1.0 \
+--eval 0 \
+--save_name nasa_geopt_8layers_patchspectral_adapterbasic_outputres_lambda2p5e4 \
+--finetune 1 \
+--finetune_name GeoPT_8layers

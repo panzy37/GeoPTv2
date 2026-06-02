@@ -1,0 +1,31 @@
+python -m ttc.extract_basis \
+--gpu 0 \
+--data_path ./dtchull_npys \
+--loader DTCHull \
+--task GeoPT_finetune \
+--dynamics hull \
+--prompt_mode manual \
+--use_condition_adapter 1 \
+--adapter_hidden_dim 128 \
+--adapter_layers 0,2,4,6 \
+--adapter_mode residual \
+--geotype unstructured \
+--space_dim 3 \
+--fun_dim 11 \
+--out_dim 4 \
+--normalize 1 \
+--model Transolver \
+--n_hidden 256 \
+--n_heads 8 \
+--n_layers 8 \
+--mlp_ratio 2 \
+--slice_num 32 \
+--ntrain 100 \
+--ntest 20 \
+--batch-size 1 \
+--ttlc_mode hidden_anchor \
+--ttlc_anchor_count 64 \
+--ttlc_interp_k 4 \
+--ckpt ./checkpoints/hull_geopt_transolver_adapter.pt \
+--rank 16 \
+--save_path ./ttc_basis/hull_hidden_anchor_rank16.pt

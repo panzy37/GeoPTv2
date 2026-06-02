@@ -1,0 +1,11 @@
+{
+  "label": "dtchull_geopt_original",
+  "output": "analysis/dtchull_case_eval/geopt_original_sampled.csv",
+  "full_mesh": false,
+  "num_cases": 20,
+  "mean_rel_l2": 0.12750143967568875,
+  "median_rel_l2": 0.12364032119512558,
+  "std_rel_l2": 0.024940327344706623,
+  "min_rel_l2": 0.08379294723272324,
+  "max_rel_l2": 0.1878156214952469
+}

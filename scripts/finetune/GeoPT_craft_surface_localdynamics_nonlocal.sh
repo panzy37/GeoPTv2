@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+python run.py \
+--gpu 4 \
+--data_path ./aircraft_npys \
+--loader AirCraft \
+--task GeoPT_finetune \
+--dynamics craft \
+--seed 42 \
+--prompt_mode manual \
+--craft_prompt_mode surface_aware \
+--craft_surface_incidence_scale 0.20 \
+--aircraft_surface_scalar streamwise \
+--aircraft_streamwise_scale 1.0 \
+--use_local_dynamics_nonlocal 1 \
+--local_dynamics_hidden 64 \
+--local_dynamics_nonlocal_context 128 \
+--local_dynamics_nonlocal_reduction 2 \
+--local_dynamics_cond_scale 1.0 \
+--geotype unstructured \
+--space_dim 3 \
+--fun_dim 11 \
+--out_dim 6 \
+--normalize 1 \
+--model Transolver \
+--n_hidden 256 \
+--n_heads 8 \
+--n_layers 8 \
+--mlp_ratio 2 \
+--slice_num 32 \
+--ntrain 100 \
+--ntest 50 \
+--batch-size 1 \
+--epochs 200 \
+--eval 0 \
+--save_name craft_geopt_8layers_surface_localdynamics_nonlocal \
+--finetune 1 \
+--finetune_name GeoPT_8layers

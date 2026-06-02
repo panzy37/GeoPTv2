@@ -1,0 +1,47 @@
+{
+  "output": "/Users/pan/Desktop/GeoPT/docs/geopt_patchspectral_architecture_editable.pptx",
+  "outputBytes": 21991,
+  "slideCount": 3,
+  "slideSize": {
+    "width": 1280,
+    "height": 720
+  },
+  "previewDir": "/Users/pan/Desktop/GeoPT/outputs/manual-20260602-geopt-arch/presentations/geopt-architecture/preview",
+  "previewPaths": [
+    "/Users/pan/Desktop/GeoPT/outputs/manual-20260602-geopt-arch/presentations/geopt-architecture/preview/slide-01.png",
+    "/Users/pan/Desktop/GeoPT/outputs/manual-20260602-geopt-arch/presentations/geopt-architecture/preview/slide-02.png",
+    "/Users/pan/Desktop/GeoPT/outputs/manual-20260602-geopt-arch/presentations/geopt-architecture/preview/slide-03.png"
+  ],
+  "layoutDir": "/Users/pan/Desktop/GeoPT/outputs/manual-20260602-geopt-arch/presentations/geopt-architecture/layout/final",
+  "layoutResults": [
+    {
+      "layoutPath": "/Users/pan/Desktop/GeoPT/outputs/manual-20260602-geopt-arch/presentations/geopt-architecture/layout/final/slide-01.layout.json"
+    },
+    {
+      "layoutPath": "/Users/pan/Desktop/GeoPT/outputs/manual-20260602-geopt-arch/presentations/geopt-architecture/layout/final/slide-02.layout.json"
+    },
+    {
+      "layoutPath": "/Users/pan/Desktop/GeoPT/outputs/manual-20260602-geopt-arch/presentations/geopt-architecture/layout/final/slide-03.layout.json"
+    }
+  ],
+  "slides": [
+    {
+      "index": 1,
+      "requestedSlideNumber": 1,
+      "modulePath": "/Users/pan/Desktop/GeoPT/outputs/manual-20260602-geopt-arch/presentations/geopt-architecture/slides/slide-01.mjs",
+      "exportName": "slide01"
+    },
+    {
+      "index": 2,
+      "requestedSlideNumber": 2,
+      "modulePath": "/Users/pan/Desktop/GeoPT/outputs/manual-20260602-geopt-arch/presentations/geopt-architecture/slides/slide-02.mjs",
+      "exportName": "slide02"
+    },
+    {
+      "index": 3,
+      "requestedSlideNumber": 3,
+      "modulePath": "/Users/pan/Desktop/GeoPT/outputs/manual-20260602-geopt-arch/presentations/geopt-architecture/slides/slide-03.mjs",
+      "exportName": "slide03"
+    }
+  ]
+}

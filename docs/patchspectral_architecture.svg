@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="1120" viewBox="0 0 1180 1120">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L0,6 L9,3 z" fill="#253041"/>
+    </marker>
+    <style>
+      .title { font: 700 30px Arial, sans-serif; fill: #111827; }
+      .subtitle { font: 16px Arial, sans-serif; fill: #4b5563; }
+      .layer { fill: #e0f2fe; stroke: #0369a1; stroke-width: 2.2; rx: 14; }
+      .input { fill: #f8fafc; stroke: #1f2937; stroke-width: 2.2; rx: 14; }
+      .patch { fill: #f5f3ff; stroke: #6d28d9; stroke-width: 2.2; rx: 14; }
+      .gate { fill: #fef3c7; stroke: #b45309; stroke-width: 2.2; rx: 14; }
+      .out { fill: #dcfce7; stroke: #15803d; stroke-width: 2.2; rx: 14; }
+      .loss { fill: #fff7ed; stroke: #c2410c; stroke-width: 2.2; rx: 14; }
+      .text { font: 18px Arial, sans-serif; fill: #111827; text-anchor: middle; dominant-baseline: middle; }
+      .small { font: 14px Arial, sans-serif; fill: #374151; text-anchor: middle; dominant-baseline: middle; }
+      .arrow { stroke: #253041; stroke-width: 2.3; fill: none; marker-end: url(#arrow); }
+      .patchArrow { stroke: #6d28d9; stroke-width: 2.3; fill: none; marker-end: url(#arrow); }
+      .gateArrow { stroke: #b45309; stroke-width: 2.5; fill: none; marker-end: url(#arrow); }
+      .dash { stroke: #6b7280; stroke-width: 2; fill: none; stroke-dasharray: 7 6; marker-end: url(#arrow); }
+    </style>
+  </defs>
+
+  <text x="590" y="48" class="title" text-anchor="middle">GeoPT With PatchSpectral Gated Fusion</text>
+  <text x="590" y="78" class="subtitle" text-anchor="middle">Vertical 1-8 layer backbone with local frequency-domain branch</text>
+
+  <rect x="420" y="110" width="300" height="64" class="input"/>
+  <text x="570" y="136" class="text">AirCraft Sample</text>
+  <text x="570" y="158" class="small">points + condition + prompt</text>
+
+  <path d="M570 174 L570 210" class="arrow"/>
+  <rect x="420" y="210" width="300" height="58" class="input"/>
+  <text x="570" y="239" class="text">Input Embedding MLP</text>
+
+  <path d="M570 268 L570 300" class="arrow"/>
+  <rect x="420" y="300" width="300" height="58" class="layer"/>
+  <text x="570" y="329" class="text">Layer 1</text>
+
+  <path d="M570 358 L570 388" class="arrow"/>
+  <rect x="420" y="388" width="300" height="58" class="layer"/>
+  <text x="570" y="417" class="text">Layer 2</text>
+
+  <path d="M570 446 L570 476" class="arrow"/>
+  <rect x="420" y="476" width="300" height="58" class="layer"/>
+  <text x="570" y="505" class="text">Layer 3</text>
+
+  <path d="M570 534 L570 564" class="arrow"/>
+  <rect x="420" y="564" width="300" height="58" class="layer"/>
+  <text x="570" y="593" class="text">Layer 4</text>
+
+  <path d="M570 622 L570 652" class="arrow"/>
+  <rect x="420" y="652" width="300" height="58" class="layer"/>
+  <text x="570" y="681" class="text">Layer 5</text>
+
+  <path d="M570 710 L570 740" class="arrow"/>
+  <rect x="420" y="740" width="300" height="58" class="layer"/>
+  <text x="570" y="769" class="text">Layer 6</text>
+
+  <path d="M570 798 L570 828" class="arrow"/>
+  <rect x="420" y="828" width="300" height="58" class="layer"/>
+  <text x="570" y="857" class="text">Layer 7</text>
+
+  <path d="M570 886 L570 916" class="arrow"/>
+  <rect x="420" y="916" width="300" height="58" class="layer"/>
+  <text x="570" y="938" class="text">Layer 8</text>
+  <text x="570" y="960" class="small">final output head</text>
+
+  <path d="M570 974 L570 1010" class="arrow"/>
+  <rect x="420" y="1010" width="300" height="58" class="out"/>
+  <text x="570" y="1039" class="text">Prediction y_hat</text>
+
+  <path d="M570 1068 L570 1090" class="arrow"/>
+  <rect x="420" y="1090" width="300" height="42" class="loss"/>
+  <text x="570" y="1111" class="small">Relative L2 loss</text>
+
+  <rect x="55" y="210" width="250" height="58" class="patch"/>
+  <text x="180" y="239" class="text">Condition-aligned features</text>
+
+  <path d="M180 268 L180 300" class="patchArrow"/>
+  <rect x="55" y="300" width="250" height="58" class="patch"/>
+  <text x="180" y="322" class="text">Local KNN patch</text>
+  <text x="180" y="344" class="small">K = 16</text>
+
+  <path d="M180 358 L180 388" class="patchArrow"/>
+  <rect x="55" y="388" width="250" height="58" class="patch"/>
+  <text x="180" y="410" class="text">Patch signal q</text>
+  <text x="180" y="432" class="small">relative coords + normals</text>
+
+  <path d="M180 446 L180 476" class="patchArrow"/>
+  <rect x="55" y="476" width="250" height="58" class="patch"/>
+  <text x="180" y="505" class="text">DCT transform</text>
+
+  <path d="M180 534 L180 564" class="patchArrow"/>
+  <rect x="55" y="564" width="250" height="58" class="patch"/>
+  <text x="180" y="586" class="text">Frequency adapter</text>
+  <text x="180" y="608" class="small">coefficient update</text>
+
+  <path d="M180 622 L180 652" class="patchArrow"/>
+  <rect x="55" y="652" width="250" height="58" class="patch"/>
+  <text x="180" y="681" class="text">Back to patch domain</text>
+
+  <path d="M180 710 L180 740" class="patchArrow"/>
+  <rect x="55" y="740" width="250" height="58" class="patch"/>
+  <text x="180" y="762" class="text">Pooling</text>
+  <text x="180" y="784" class="small">center / mean / max</text>
+
+  <path d="M180 798 L180 828" class="patchArrow"/>
+  <rect x="55" y="828" width="250" height="58" class="patch"/>
+  <text x="180" y="850" class="text">Spectral feature z_i</text>
+  <text x="180" y="872" class="small">per-point feature</text>
+
+  <path d="M180 857 C330 857, 330 681, 420 681" class="gateArrow"/>
+  <rect x="760" y="642" width="260" height="78" class="gate"/>
+  <text x="890" y="667" class="text">Gate fusion</text>
+  <text x="890" y="690" class="small">h' = h + gate * delta</text>
+  <text x="890" y="710" class="small">after Layer 5</text>
+  <path d="M720 681 L760 681" class="gateArrow"/>
+
+  <path d="M180 857 C345 857, 345 857, 420 857" class="gateArrow"/>
+  <rect x="760" y="818" width="260" height="78" class="gate"/>
+  <text x="890" y="843" class="text">Gate fusion</text>
+  <text x="890" y="866" class="small">h' = h + gate * delta</text>
+  <text x="890" y="886" class="small">after Layer 7</text>
+  <path d="M720 857 L760 857" class="gateArrow"/>
+
+  <path d="M305 239 C350 239, 350 142, 420 142" class="dash"/>
+  <path d="M305 505 C360 505, 360 1098, 420 1098" class="dash"/>
+  <text x="285" y="1094" class="small">spectral reg lambda = 1e-4</text>
+</svg>

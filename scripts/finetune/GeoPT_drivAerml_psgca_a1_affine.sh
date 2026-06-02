@@ -1,0 +1,24 @@
+#!/bin/bash
+set -euo pipefail
+
+export REPO_ROOT="${REPO_ROOT:-/HOME/nsccgz_ywang/nsccgz_ywang_ywj2/HDD_POOL/pzy/GeoPT}"
+export GPU="${GPU:-0}"
+export SAVE_NAME="${SAVE_NAME:-drivAerml_psgca_a1_affine}"
+export USE_CASE_TOKEN=0
+export USE_RESIDUAL=0
+export USE_VELOCITY=0
+export HEAD_MODE=shared
+export LOCAL_STAT_MODE=region
+export SCALE_MAX="${SCALE_MAX:-0.01}"
+export BIAS_SCALE="${BIAS_SCALE:-0.01}"
+export USE_DRIVAER_SPLIT_LOSS=1
+export USE_DRIVAER_MIXED_LOSS=0
+export DRIVAER_PRESSURE_LOSS_WEIGHT="${DRIVAER_PRESSURE_LOSS_WEIGHT:-1.0}"
+export DRIVAER_SURFACE_PRESSURE_LOSS_WEIGHT="${DRIVAER_SURFACE_PRESSURE_LOSS_WEIGHT:-1.0}"
+export DRIVAER_VOLUME_PRESSURE_LOSS_WEIGHT="${DRIVAER_VOLUME_PRESSURE_LOSS_WEIGHT:-0.5}"
+export DRIVAER_VELOCITY_LOSS_WEIGHT=0.0
+export LAMBDA_ADAPTER="${LAMBDA_ADAPTER:-1e-4}"
+export BACKBONE_LR_SCALE="${BACKBONE_LR_SCALE:-1.0}"
+export DETACH_BASELINE="${DETACH_BASELINE:-0}"
+
+bash "${REPO_ROOT}/scripts/finetune/GeoPT_drivAerml_pressure_adapter_base.sh"

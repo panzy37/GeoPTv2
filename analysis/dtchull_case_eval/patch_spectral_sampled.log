@@ -1,0 +1,126 @@
+/usr/opt/miniconda3/envs/geopt/lib/python3.10/site-packages/timm/models/layers/__init__.py:49: FutureWarning: Importing from timm.models.layers is deprecated, please import via timm.layers
+  warnings.warn(f"Importing from {__name__} is deprecated, please import via timm.layers", FutureWarning)
+loading hull dataset...
+finished hull...
+torch.Size([100, 80000, 7]) torch.Size([100, 80000, 4]) torch.Size([100, 1, 1]) torch.Size([20, 80000, 7]) torch.Size([20, 80000, 4]) torch.Size([20, 1, 1])
+Dataloading is over.
+loading hull dataset...
+finished hull...
+torch.Size([100, 229000, 7]) torch.Size([100, 229000, 4]) torch.Size([100, 1, 1]) torch.Size([20, 229000, 7]) torch.Size([20, 229000, 4]) torch.Size([20, 1, 1])
+Dataloading is over.
+Namespace(lr=0.0005, backbone_lr_scale=1.0, epochs=200, weight_decay=1e-05, pct_start=0.3, batch_size=1, gpu='3', max_grad_norm=1.0, optimizer='AdamW', scheduler='OneCycleLR', step_size=100, gamma=0.5, seed=42, data_path='./dtchull_npys', loader='DTCHull', ntrain=100, ntest=20, normalize=True, norm_type='UnitTransformer', geotype='unstructured', space_dim=3, fun_dim=11, out_dim=4, aircraft_surface_scalar='none', aircraft_streamwise_scale=1.0, task='GeoPT_finetune', dynamics='hull', craft_prompt_mode='legacy', craft_surface_incidence_scale=0.25, crash_prompt_mode='legacy', use_crash_aligned_prompt=0, crash_align_init_a=0.3, crash_align_init_alpha=1.0, crash_align_init_b=0.0, crash_align_head_only_epochs=10, crash_sampling_mode='random', crash_sampling_size=100000, crash_sampling_hotspot_quantile=0.95, crash_sampling_focus_ratio=0.7, crash_target_transform='none', crash_target_eps=1e-06, use_crash_aux_loss=0, crash_hotspot_loss_weight=0.0, crash_nonneg_loss_weight=0.0, crash_aux_hotspot_quantile=0.95, crash_aux_hotspot_boost=2.0, crash_aux_nonneg_floor=0.0, crash_aux_use_huber=1, crash_aux_warmup=20, use_crash_angle_head=0, crash_angle_head_hidden=64, crash_angle_bucket_deg=10.0, crash_angle_bucket_embed_dim=16, prompt_mode='manual', use_learnable_dynamics_prompt=0, learnable_dynamics_hidden=64, use_learnable_prompt_fusion=0, learnable_prompt_fusion_hidden=32, use_rff_spectral_branch=0, rff_spectral_train_mode='spectral_only', rff_spectral_layers='4', rff_spectral_output_mode='hidden', rff_spectral_dim=64, rff_spectral_depth=1, rff_spectral_heads=8, rff_spectral_slice_num=32, rff_spectral_scale=1.0, rff_spectral_seed=42, lambda_rff_spectral=0.0, use_patch_spectral_adapter=1, patch_spectral_layers='4,6', patch_spectral_k=16, patch_spectral_q_dim=7, patch_spectral_hidden=64, patch_spectral_z_dim=64, patch_spectral_knn_chunk=512, patch_spectral_candidate_size=4096, patch_spectral_surface_eps=1e-06, patch_spectral_waterline=0.0, patch_spectral_nasa_stream_eta=0.5, patch_spectral_hull_stream_weight=1.0, patch_spectral_hull_waterline_weight=0.5, patch_spectral_hull_perp_weight=0.5, patch_spectral_crash_stream_weight=1.0, patch_spectral_crash_perp_weight=0.3, patch_spectral_topk_pool=4, patch_spectral_feature_mode='basic', patch_spectral_transform='auto', patch_spectral_low_freq_modes=0, patch_spectral_output_mode='hidden', patch_spectral_train_mode='joint_finetune', lambda_patch_spectral=0.0001, use_direction_aux_loss=0, direction_aux_weight=-1.0, var_prompt_k=8, var_prompt_subsample=512, var_prompt_lambda=0.1, var_prompt_sigma=1.0, var_prompt_alpha=0.5, var_prompt_cache=0, prompt_field_mode='heuristic', prompt_field_solver='graph_diffusion', prompt_anchor_count=128, prompt_graph_k=8, prompt_diffusion_lambda=0.5, prompt_diffusion_steps=6, prompt_interp_k=4, prompt_variational_alpha=0.15, prompt_hybrid_alpha=0.5, use_prompt_residual=0, prompt_residual_hidden=64, prompt_residual_scale=1.0, use_local_dynamics_nonlocal=0, local_dynamics_hidden=64, local_dynamics_nonlocal_context=128, local_dynamics_nonlocal_reduction=2, local_dynamics_cond_scale=1.0, use_prompt_calibrator=0, prompt_calibrator_hidden=64, prompt_calibrator_max_log_scale=0.4, use_condition_frame=0, condition_frame_rotate_output=1, use_background_field=0, background_speed_scale=0.3, use_parity_head=0, parity_head_hidden=64, use_condition_adapter=0, condition_feature_mode='basic', condition_include_prompt_delta=0, condition_surface_eps=1e-06, adapter_hidden_dim=128, adapter_layers='0,2,4,6', adapter_mode='residual', adapter_kan_grid_size=8, adapter_kan_grid_min=-2.0, adapter_kan_grid_max=2.0, adapter_kan_use_base=1, adapter_kan_spline_order=3, adapter_conditioning='flat', hierarchical_adapter_roles='', freeze_backbone_epochs=20, partial_unfreeze_epochs=40, partial_unfreeze_last_k=4, lambda_adapter=0.0, use_condition_consistency=0, condition_consistency_weight=0.0, condition_consistency_noise_scale=0.02, condition_consistency_target='latent', condition_consistency_warmup=20, condition_consistency_detach_ref=1, use_retrieval_prior=0, retrieval_index_path='', retrieval_topk=1, retrieval_embed='geom_stat', retrieval_fuse='cond_bias', retrieval_alpha=0.5, retrieval_temperature=0.1, retrieval_pairwise_bins=8, retrieval_hidden_batch_size=1, use_retrieval_adapter=0, retrieval_adapter_mode='point_hidden', retrieval_adapter_dim=256, retrieval_adapter_heads=8, retrieval_adapter_zero_init=1, use_output_residual=0, output_residual_hidden=128, lambda_output_residual=0.0, hodge_projector_mode='off', hodge_anchor_count=128, hodge_graph_k=8, hodge_support_k=12, hodge_interp_k=4, hodge_bc_weight=1.0, hodge_gauge_weight=0.0001, hodge_div_penalty=0.0, hodge_surface_eps=1e-06, use_weak_form=0, weak_form_mode='continuity', weak_form_weight=0.0, weak_form_k=8, weak_form_subsample=512, weak_form_sigma=0.0, weak_form_nu=0.001, weak_form_momentum_weight=1.0, weak_form_momentum_warmup=30, weak_form_momentum_normalize=1, weak_form_volume_only=1, weak_form_surface_eps=1e-06, use_dtchull_physics=0, dtchull_wall_weight=0.005, dtchull_global_weight=0.001, dtchull_surface_eps=1e-06, dtchull_global_min_points=32, dtchull_physics_warmup=20, use_light_physics=0, light_phys_lambda_max=0.01, light_phys_warmup_epochs=20, light_phys_dwa_beta=0.9, light_phys_dwa_temperature=2.0, light_phys_match_target_ratio=1.0, light_phys_match_min_scale=0.001, light_phys_match_max_scale=10000.0, light_phys_match_with_lambda=1, light_phys_k=8, light_phys_candidate_size=4096, light_phys_collocation_size=1024, light_phys_sigma=0.0, light_phys_surface_eps=1e-06, light_phys_farfield_margin_ratio=0.08, light_phys_inflow_speed=0.3, light_phys_wake_quantile=0.8, light_phys_flux_sections=4, light_phys_high_ratio=0.7, light_phys_random_ratio=0.3, light_phys_residual_power=1.0, light_phys_score_pde_weight=1.0, light_phys_score_bc_weight=1.0, light_phys_score_sup_weight=0.5, light_phys_score_grad_weight=0.5, light_phys_surface_symmetry_target='auto', light_phys_surface_integral_mode='auto', light_phys_hotspot_quantile=0.9, light_phys_crash_hard_ratio=0.5, light_phys_hotspot_boost=2.0, light_phys_nonneg_floor=0.0, use_dtchull_full_physics=0, dtchull_full_k=8, dtchull_full_subsample=1024, dtchull_full_sigma=0.0, dtchull_full_continuity_weight=0.001, dtchull_full_alpha_transport_weight=0.001, dtchull_full_momentum_weight=0.0001, dtchull_full_komega_weight=0.0001, dtchull_full_bc_weight=0.01, dtchull_full_farfield_weight=0.001, dtchull_full_freesurface_weight=0.001, dtchull_full_farfield_margin_ratio=0.08, dtchull_full_interface_band=0.08, dtchull_full_inflow_speed=0.3, dtchull_full_rho_water=1.0, dtchull_full_rho_air=0.001225, dtchull_full_mu_water=0.01, dtchull_full_mu_air=0.00018, dtchull_full_gravity=0.01, dtchull_full_mu_t_max=5.0, dtchull_full_physics_warmup=20, use_nasa_full_physics=0, nasa_full_band_offsets='0.0,0.01,0.02', nasa_full_k=8, nasa_full_subsample=4096, nasa_full_sigma=0.0, nasa_full_continuity_weight=0.001, nasa_full_momentum_weight=0.0001, nasa_full_energy_weight=0.0001, nasa_full_eos_weight=0.0001, nasa_full_wall_weight=0.01, nasa_full_farfield_weight=0.001, nasa_full_entropy_weight=0.0001, nasa_full_farfield_margin_ratio=0.08, nasa_full_gamma=1.4, nasa_full_gas_constant=1.0, nasa_full_mu_laminar=0.001, nasa_full_prandtl=0.72, nasa_full_rho_inf=1.0, nasa_full_temp_inf=1.0, nasa_full_p_inf=0.0, nasa_full_freestream_speed_scale=1.0, nasa_full_physics_warmup=20, use_aircraft_full_physics=0, aircraft_full_observation_mode='identity6', aircraft_full_band_offsets='0.0,0.01,0.02', aircraft_full_k=8, aircraft_full_subsample=4096, aircraft_full_sigma=0.0, aircraft_full_continuity_weight=0.001, aircraft_full_momentum_weight=0.0001, aircraft_full_energy_weight=0.0001, aircraft_full_eos_weight=0.0001, aircraft_full_wall_weight=0.01, aircraft_full_farfield_weight=0.001, aircraft_full_farfield_margin_ratio=0.08, aircraft_full_gamma=1.4, aircraft_full_gas_constant=1.0, aircraft_full_mu_laminar=0.001, aircraft_full_prandtl=0.72, aircraft_full_rho_inf=1.0, aircraft_full_temp_inf=1.0, aircraft_full_p_inf=0.0, aircraft_full_freestream_speed_scale=1.0, aircraft_full_physics_warmup=20, use_crash_full_physics=0, crash_full_steps=8, crash_full_k=8, crash_full_subsample=4096, crash_full_sigma=0.0, crash_full_kinematic_weight=0.001, crash_full_momentum_weight=0.0001, crash_full_constitutive_weight=0.0001, crash_full_init_weight=0.001, crash_full_contact_weight=0.001, crash_full_rho=1.0, crash_full_youngs_modulus=1.0, crash_full_impact_speed=0.5, crash_full_softmax_beta=20.0, crash_full_contact_front_quantile=0.9, crash_full_physics_warmup=20, model='Transolver', n_hidden=256, n_layers=8, n_heads=8, act='gelu', mlp_ratio=2, dropout=0.0, checkpoint=0, slice_num=32, eval=1, save_name='hull_geopt_8layers_patchspectral', vis_num=10, vis_bound=None, finetune=0, finetune_name='Transolver_check', init_checkpoint_name='', load_name='hull_geopt_8layers_patchspectral', shapelist=[80000])
+Model(
+  (preprocess): MLP(
+    (linear_pre): Sequential(
+      (0): Linear(in_features=14, out_features=512, bias=True)
+      (1): GELU(approximate='none')
+    )
+    (linear_post): Linear(in_features=512, out_features=256, bias=True)
+    (linears): ModuleList()
+  )
+  (blocks): ModuleList(
+    (0-6): 7 x Transolver_block(
+      (ln_1): LayerNorm((256,), eps=1e-05, elementwise_affine=True)
+      (Attn): Physics_Attention_Irregular_Mesh(
+        (softmax): Softmax(dim=-1)
+        (dropout): Dropout(p=0.0, inplace=False)
+        (in_project_x): Linear(in_features=256, out_features=256, bias=True)
+        (in_project_fx): Linear(in_features=256, out_features=256, bias=True)
+        (in_project_slice): Linear(in_features=32, out_features=32, bias=True)
+        (to_q): Linear(in_features=32, out_features=32, bias=False)
+        (to_k): Linear(in_features=32, out_features=32, bias=False)
+        (to_v): Linear(in_features=32, out_features=32, bias=False)
+        (to_out): Sequential(
+          (0): Linear(in_features=256, out_features=256, bias=True)
+          (1): Dropout(p=0.0, inplace=False)
+        )
+      )
+      (ln_2): LayerNorm((256,), eps=1e-05, elementwise_affine=True)
+      (mlp): MLP(
+        (linear_pre): Sequential(
+          (0): Linear(in_features=256, out_features=512, bias=True)
+          (1): GELU(approximate='none')
+        )
+        (linear_post): Linear(in_features=512, out_features=256, bias=True)
+        (linears): ModuleList()
+      )
+    )
+    (7): Transolver_block(
+      (ln_1): LayerNorm((256,), eps=1e-05, elementwise_affine=True)
+      (Attn): Physics_Attention_Irregular_Mesh(
+        (softmax): Softmax(dim=-1)
+        (dropout): Dropout(p=0.0, inplace=False)
+        (in_project_x): Linear(in_features=256, out_features=256, bias=True)
+        (in_project_fx): Linear(in_features=256, out_features=256, bias=True)
+        (in_project_slice): Linear(in_features=32, out_features=32, bias=True)
+        (to_q): Linear(in_features=32, out_features=32, bias=False)
+        (to_k): Linear(in_features=32, out_features=32, bias=False)
+        (to_v): Linear(in_features=32, out_features=32, bias=False)
+        (to_out): Sequential(
+          (0): Linear(in_features=256, out_features=256, bias=True)
+          (1): Dropout(p=0.0, inplace=False)
+        )
+      )
+      (ln_2): LayerNorm((256,), eps=1e-05, elementwise_affine=True)
+      (mlp): MLP(
+        (linear_pre): Sequential(
+          (0): Linear(in_features=256, out_features=512, bias=True)
+          (1): GELU(approximate='none')
+        )
+        (linear_post): Linear(in_features=512, out_features=256, bias=True)
+        (linears): ModuleList()
+      )
+      (ln_3): LayerNorm((256,), eps=1e-05, elementwise_affine=True)
+      (mlp2): Linear(in_features=256, out_features=4, bias=True)
+    )
+  )
+)
+Total Trainable Params: 3864388
+[LearnableDynamicsPrompt] disabled
+[LearnablePromptFusion] disabled
+[RFFSpectral] disabled
+[PatchSpectral] enabled=True
+[PatchSpectral] k=16 layers=4,6 z_dim=64 candidate_size=4096 feature_mode=basic transform=auto output_mode=hidden
+Total Trainable Params: 312424
+[CrashAlignedPrompt] disabled
+[PromptCalibrator] disabled
+[LocalDynamicsNonLocal] disabled
+[ConditionAdapter] disabled
+[OutputResidual] disabled
+[CrashAngleHead] disabled
+[ParityHead] disabled
+[CrashAuxLoss] disabled
+[ConditionConsistency] disabled
+[Exp_Steady] dynamics_config=hull loaded.
+[CompatLoad] filled missing PatchSpectralAdapter keys=48
+dtchull_patch_spectral case=100 rel_l2=0.15417980 mse=16.26141167 mae=0.70609069
+dtchull_patch_spectral case=101 rel_l2=0.13366702 mse=12.50092506 mae=0.67992234
+dtchull_patch_spectral case=102 rel_l2=0.13430758 mse=8.00160122 mae=0.62210804
+dtchull_patch_spectral case=103 rel_l2=0.14788148 mse=13.77449036 mae=0.72033179
+dtchull_patch_spectral case=104 rel_l2=0.14368592 mse=11.65972805 mae=0.69041210
+dtchull_patch_spectral case=105 rel_l2=0.14911498 mse=11.86662960 mae=0.58530009
+dtchull_patch_spectral case=106 rel_l2=0.10799550 mse=8.60763264 mae=0.57983673
+dtchull_patch_spectral case=107 rel_l2=0.11055225 mse=8.67081547 mae=0.41574335
+dtchull_patch_spectral case=108 rel_l2=0.15764104 mse=17.20277786 mae=1.28882599
+dtchull_patch_spectral case=109 rel_l2=0.09677371 mse=4.71269464 mae=0.36920866
+dtchull_patch_spectral case=110 rel_l2=0.09178267 mse=5.19912577 mae=0.53666145
+dtchull_patch_spectral case=111 rel_l2=0.16397525 mse=17.96586800 mae=1.12847698
+dtchull_patch_spectral case=112 rel_l2=0.12415072 mse=10.67526340 mae=0.94214314
+dtchull_patch_spectral case=113 rel_l2=0.08884633 mse=2.94828796 mae=0.33494252
+dtchull_patch_spectral case=114 rel_l2=0.14567262 mse=17.67970657 mae=1.05803394
+dtchull_patch_spectral case=115 rel_l2=0.14628938 mse=24.09057999 mae=0.95478970
+dtchull_patch_spectral case=116 rel_l2=0.11752900 mse=8.19124508 mae=0.68408138
+dtchull_patch_spectral case=117 rel_l2=0.10719973 mse=6.41409731 mae=0.37328202
+dtchull_patch_spectral case=118 rel_l2=0.14859697 mse=18.03729439 mae=0.69475186
+dtchull_patch_spectral case=119 rel_l2=0.14003912 mse=8.39372063 mae=0.67077321
+{
+  "label": "dtchull_patch_spectral",
+  "output": "analysis/dtchull_case_eval/patch_spectral_sampled.csv",
+  "full_mesh": false,
+  "num_cases": 20,
+  "mean_rel_l2": 0.13049405328929425,
+  "median_rel_l2": 0.1371733471751213,
+  "std_rel_l2": 0.022572492645288225,
+  "min_rel_l2": 0.08884633332490921,
+  "max_rel_l2": 0.16397525370121002
+}

@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="900" viewBox="0 0 900 900">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L0,6 L9,3 z" fill="#253041"/>
+    </marker>
+    <style>
+      .title { font: 700 30px Arial, sans-serif; fill: #111827; }
+      .subtitle { font: 16px Arial, sans-serif; fill: #4b5563; }
+      .box { fill: #f8fafc; stroke: #1f2937; stroke-width: 2.2; rx: 14; }
+      .norm { fill: #eef2ff; stroke: #4338ca; stroke-width: 2.2; rx: 14; }
+      .attn { fill: #e0f2fe; stroke: #0369a1; stroke-width: 2.4; rx: 14; }
+      .mlp { fill: #dcfce7; stroke: #15803d; stroke-width: 2.2; rx: 14; }
+      .add { fill: #fef3c7; stroke: #b45309; stroke-width: 2.2; rx: 25; }
+      .note { fill: #fff7ed; stroke: #c2410c; stroke-width: 2.0; rx: 14; }
+      .text { font: 19px Arial, sans-serif; fill: #111827; text-anchor: middle; dominant-baseline: middle; }
+      .small { font: 14px Arial, sans-serif; fill: #374151; text-anchor: middle; dominant-baseline: middle; }
+      .tiny { font: 13px Arial, sans-serif; fill: #4b5563; text-anchor: middle; dominant-baseline: middle; }
+      .arrow { stroke: #253041; stroke-width: 2.2; fill: none; marker-end: url(#arrow); }
+      .res { stroke: #b45309; stroke-width: 2.3; fill: none; marker-end: url(#arrow); }
+    </style>
+  </defs>
+
+  <text x="450" y="45" class="title" text-anchor="middle">Transolver Layer Detail</text>
+  <text x="450" y="75" class="subtitle" text-anchor="middle">Physics Attention + MLP, both with residual connections</text>
+
+  <rect x="315" y="105" width="270" height="54" class="box"/>
+  <text x="450" y="132" class="text">Input hidden h_l</text>
+
+  <path d="M450 159 L450 185" class="arrow"/>
+  <rect x="315" y="185" width="270" height="54" class="norm"/>
+  <text x="450" y="212" class="text">LayerNorm 1</text>
+
+  <path d="M450 239 L450 265" class="arrow"/>
+  <rect x="250" y="265" width="400" height="84" class="attn"/>
+  <text x="450" y="291" class="text">Physics Attention</text>
+  <text x="450" y="316" class="small">slice tokens + multi-head attention</text>
+  <text x="450" y="336" class="tiny">irregular / structured mesh variants</text>
+
+  <path d="M450 349 L450 374" class="arrow"/>
+  <circle cx="450" cy="398" r="24" class="add"/>
+  <text x="450" y="398" class="text">+</text>
+
+  <path d="M315 132 C180 132, 180 398, 426 398" class="res"/>
+  <text x="196" y="255" class="small">residual</text>
+
+  <path d="M450 422 L450 448" class="arrow"/>
+  <rect x="315" y="448" width="270" height="54" class="box"/>
+  <text x="450" y="475" class="text">h_l + Attn(LN(h_l))</text>
+
+  <path d="M450 502 L450 528" class="arrow"/>
+  <rect x="315" y="528" width="270" height="54" class="norm"/>
+  <text x="450" y="555" class="text">LayerNorm 2</text>
+
+  <path d="M450 582 L450 608" class="arrow"/>
+  <rect x="315" y="608" width="270" height="62" class="mlp"/>
+  <text x="450" y="631" class="text">MLP</text>
+  <text x="450" y="653" class="small">Linear + GELU + Linear</text>
+
+  <path d="M450 670 L450 696" class="arrow"/>
+  <circle cx="450" cy="720" r="24" class="add"/>
+  <text x="450" y="720" class="text">+</text>
+
+  <path d="M315 475 C180 475, 180 720, 426 720" class="res"/>
+  <text x="196" y="598" class="small">residual</text>
+
+  <path d="M450 744 L450 770" class="arrow"/>
+  <rect x="315" y="770" width="270" height="54" class="box"/>
+  <text x="450" y="797" class="text">Output hidden h_{l+1}</text>
+
+  <rect x="250" y="848" width="400" height="40" class="note"/>
+  <text x="450" y="868" class="small">Final layer only: LayerNorm 3 + Linear output head</text>
+</svg>
