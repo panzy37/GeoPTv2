@@ -31,7 +31,7 @@ parser.add_argument('--ntrain', type=int, default=1000, help='training data numb
 parser.add_argument('--ntest', type=int, default=200, help='test data numbers')
 parser.add_argument('--normalize', type=bool, default=False, help='make normalization to output')
 parser.add_argument('--norm_type', type=str, default='UnitTransformer',
-                    help='dataset normalize type. select from [UnitTransformer, UnitGaussianNormalizer]')
+                    help='dataset normalize type. select from [UnitTransformer, UnitGaussianNormalizer, MaxAbsNormalizer, MinMaxNormalizer]')
 parser.add_argument('--geotype', type=str, default='unstructured',
                     help='select from [unstructured, structured_1D, structured_2D, structured_3D]')
 parser.add_argument('--space_dim', type=int, default=2, help='position information dimension')
@@ -72,13 +72,27 @@ parser.add_argument('--crash_align_init_b', type=float, default=0.0,
 parser.add_argument('--crash_align_head_only_epochs', type=int, default=10,
                     help='number of warmup epochs that train only (a, alpha, b) and the final output head')
 parser.add_argument('--crash_sampling_mode', type=str, default='random',
-                    help='crash sampling mode. select from [random, hotspot_mix]')
+                    help='crash sampling mode. select from [random, hotspot_mix, spatial_hotspot]')
 parser.add_argument('--crash_sampling_size', type=int, default=100000,
                     help='number of crash points sampled from each case during training/eval when full_mesh is disabled')
 parser.add_argument('--crash_sampling_hotspot_quantile', type=float, default=0.95,
                     help='hotspot quantile used by crash hotspot-mix sampling')
 parser.add_argument('--crash_sampling_focus_ratio', type=float, default=0.7,
                     help='fraction of sampled crash points drawn from hotspot regions in hotspot-mix mode')
+parser.add_argument('--crash_dynamic_sampling', type=int, default=0,
+                    help='cycle through precomputed disjoint crash point views across training epochs')
+parser.add_argument('--crash_dynamic_views', type=int, default=8,
+                    help='number of training views used by dynamic crash sampling')
+parser.add_argument('--crash_online_resample', type=int, default=0,
+                    help='shift 100k windows through the stored crash point pool every dynamic-sampling cycle')
+parser.add_argument('--crash_online_cycle_shift', type=int, default=37123,
+                    help='point offset applied when repartitioning online dynamic crash views')
+parser.add_argument('--crash_sampling_spatial_ratio', type=float, default=0.5,
+                    help='fraction of spatial-hotspot samples reserved for voxel coverage')
+parser.add_argument('--crash_sampling_stratified_hotspot_ratio', type=float, default=0.25,
+                    help='fraction of spatial-hotspot samples reserved for high-stress points')
+parser.add_argument('--crash_sampling_grid_resolution', type=int, default=64,
+                    help='3D voxel resolution used to select spatially representative crash points')
 parser.add_argument('--crash_target_transform', type=str, default='none',
                     help='target transform for crash Tmax regression. select from [none, log1p, sqrt]')
 parser.add_argument('--crash_target_eps', type=float, default=1e-6,
@@ -99,6 +113,34 @@ parser.add_argument('--crash_aux_use_huber', type=int, default=1,
                     help='use Huber loss instead of MSE inside the crash hotspot auxiliary term')
 parser.add_argument('--crash_aux_warmup', type=int, default=20,
                     help='warmup epochs before fully enabling the crash auxiliary loss')
+parser.add_argument('--use_crash_residual_ohem', type=int, default=0,
+                    help='focus an auxiliary relative-L2 term on points with the largest current crash residuals')
+parser.add_argument('--crash_residual_ohem_ratio', type=float, default=0.2,
+                    help='fraction of points selected by online crash residual hard-example mining')
+parser.add_argument('--crash_residual_ohem_weight', type=float, default=0.0,
+                    help='weight of the online residual hard-example loss')
+parser.add_argument('--crash_residual_ohem_start_epoch', type=int, default=50,
+                    help='first epoch that enables online residual hard-example mining')
+parser.add_argument('--crash_residual_ohem_ramp_epochs', type=int, default=20,
+                    help='linear ramp duration for online residual hard-example mining')
+parser.add_argument('--use_crash_soft_ohem', type=int, default=0,
+                    help='apply a continuous detached-residual weighting loss over all crash points')
+parser.add_argument('--crash_soft_ohem_weight', type=float, default=0.0,
+                    help='weight of the continuous residual-weighted crash loss')
+parser.add_argument('--crash_soft_ohem_power', type=float, default=1.5,
+                    help='power used to turn normalized residuals into soft hard-example weights')
+parser.add_argument('--crash_soft_ohem_max_weight', type=float, default=5.0,
+                    help='maximum per-point weight in the soft hard-example loss')
+parser.add_argument('--use_crash_frequency_loss', type=int, default=0,
+                    help='match local prediction/label Haar coefficients for crash stress patches')
+parser.add_argument('--crash_frequency_loss_weight', type=float, default=0.0,
+                    help='weight of local crash frequency-domain output supervision')
+parser.add_argument('--crash_frequency_loss_centers', type=int, default=4096,
+                    help='maximum number of patch centers used by crash frequency-domain loss')
+parser.add_argument('--crash_frequency_loss_start_epoch', type=int, default=50,
+                    help='first epoch that enables crash frequency-domain output supervision')
+parser.add_argument('--crash_frequency_loss_ramp_epochs', type=int, default=20,
+                    help='linear ramp duration for crash frequency-domain output supervision')
 parser.add_argument('--use_crash_angle_head', type=int, default=0,
                     help='enable a zero-init angle-bucket residual head for crash outputs')
 parser.add_argument('--crash_angle_head_hidden', type=int, default=64,
@@ -117,6 +159,8 @@ parser.add_argument('--use_learnable_prompt_fusion', type=int, default=0,
                     help='couple manual prompt and learnable prompt through a zero-init residual fusion module')
 parser.add_argument('--learnable_prompt_fusion_hidden', type=int, default=32,
                     help='hidden width of the zero-init learnable prompt fusion module')
+parser.add_argument('--backbone_prompt_source', type=str, default='auto',
+                    help='prompt used by the backbone. select from [auto, manual, learnable, learnable_detached, fused, fused_detached]')
 parser.add_argument('--use_rff_spectral_branch', type=int, default=0,
                     help='enable the downstream-only random Fourier spectral branch')
 parser.add_argument('--rff_spectral_train_mode', type=str, default='spectral_only',
@@ -183,12 +227,32 @@ parser.add_argument('--patch_spectral_output_mode', type=str, default='hidden',
                     help='how patch spectral features are attached. select from [hidden, output_residual]')
 parser.add_argument('--patch_spectral_train_mode', type=str, default='joint_finetune',
                     help='training mode for patch spectral adapter. select from [joint_finetune, spectral_only]')
+parser.add_argument('--patch_spectral_prompt_source', type=str, default='backbone',
+                    help='prompt used to build PatchSpectral local coordinates. select from [backbone, manual, manual_detached, learnable, learnable_detached, fused, fused_detached]')
 parser.add_argument('--patch_spectral_use_gate', type=int, default=0,
                     help='enable a learnable sigmoid gate when patch spectral features are fused back to the backbone/output')
 parser.add_argument('--patch_spectral_gate_hidden', type=int, default=0,
                     help='hidden width of patch spectral gate MLP; <=0 reuses patch_spectral_hidden')
 parser.add_argument('--patch_spectral_gate_init', type=float, default=0.5,
                     help='initial sigmoid value for patch spectral gates')
+parser.add_argument('--patch_spectral_use_case_scale', type=int, default=0,
+                    help='enable a learned case-level scale on patch output residuals')
+parser.add_argument('--patch_spectral_case_scale_hidden', type=int, default=32,
+                    help='hidden width of the case-level patch residual scale head')
+parser.add_argument('--patch_spectral_use_hotspot_scale', type=int, default=0,
+                    help='enable a learned pointwise hotspot scale on patch output residuals')
+parser.add_argument('--patch_spectral_hotspot_scale_hidden', type=int, default=32,
+                    help='hidden width of the hotspot patch residual scale head')
+parser.add_argument('--patch_spectral_use_hotspot_mask', type=int, default=0,
+                    help='enable a learned case-relative hotspot mask on patch output residuals')
+parser.add_argument('--patch_spectral_hotspot_mask_hidden', type=int, default=32,
+                    help='hidden width of the hotspot mask head')
+parser.add_argument('--patch_spectral_hotspot_mask_init', type=float, default=0.9,
+                    help='initial average sigmoid value for the hotspot mask head')
+parser.add_argument('--patch_spectral_secondary_k', type=int, default=0,
+                    help='optional second crash patch size for multi-scale patch spectral pooling')
+parser.add_argument('--patch_spectral_crash_knn_normal_weight', type=float, default=0.0,
+                    help='extra crash KNN weight for aligned normal-response mismatch')
 parser.add_argument('--patch_spectral_freq_mixer', type=str, default='mlp',
                     help='frequency coefficient adapter type. select from [mlp, conv]')
 parser.add_argument('--patch_spectral_freq_mixer_kernel', type=int, default=3,
@@ -417,6 +481,48 @@ parser.add_argument('--output_residual_hidden', type=int, default=128,
                     help='hidden width of the zero-init output residual head')
 parser.add_argument('--lambda_output_residual', type=float, default=0.0,
                     help='L2 regularization weight on the residual head output')
+parser.add_argument('--use_intermediate_base_head', type=int, default=0,
+                    help='enable a supervised prediction head at an intermediate backbone layer')
+parser.add_argument('--intermediate_base_layer', type=int, default=4,
+                    help='hidden block index used for the intermediate base head')
+parser.add_argument('--intermediate_base_hidden', type=int, default=128,
+                    help='hidden width of the intermediate base head')
+parser.add_argument('--intermediate_base_detach', type=int, default=1,
+                    help='detach the base prediction before adding it to the final output when set to 1')
+parser.add_argument('--intermediate_base_mode', type=str, default='additive',
+                    choices=['additive', 'auxiliary', 'residual', 'gated_residual'],
+                    help='use the base head as legacy additive fusion, train-only auxiliary supervision, or an explicit base/residual decomposition')
+parser.add_argument('--intermediate_base_target', type=str, default='label',
+                    choices=['label', 'knn_smooth'],
+                    help='supervision target for the base head')
+parser.add_argument('--intermediate_base_zero_init', type=int, default=0,
+                    help='zero-initialize the base output projection so residual modes start from the pretrained backbone')
+parser.add_argument('--intermediate_base_extra_layers', type=str, default='',
+                    help='optional comma-separated additional block indices for train-only auxiliary heads')
+parser.add_argument('--intermediate_base_extra_target', type=str, default='label',
+                    choices=['label', 'knn_smooth'],
+                    help='supervision target shared by additional auxiliary heads')
+parser.add_argument('--intermediate_base_extra_weight', type=float, default=0.0,
+                    help='total supervision weight distributed across additional auxiliary heads')
+parser.add_argument('--use_intermediate_hotspot_aux', type=int, default=0,
+                    help='add a train-only head that predicts the label minus its KNN-smoothed field')
+parser.add_argument('--lambda_intermediate_hotspot', type=float, default=0.0,
+                    help='supervision weight for the train-only hotspot residual head')
+parser.add_argument('--intermediate_base_schedule', type=str, default='constant',
+                    choices=['constant', 'cosine_decay'],
+                    help='epoch schedule applied to all intermediate auxiliary losses')
+parser.add_argument('--intermediate_base_decay_start', type=int, default=150,
+                    help='first epoch of cosine auxiliary-loss decay to zero')
+parser.add_argument('--lambda_intermediate_base', type=float, default=0.0,
+                    help='supervision weight on the intermediate base prediction')
+parser.add_argument('--lambda_intermediate_residual', type=float, default=0.0,
+                    help='supervision weight on the backbone residual prediction when using a smooth base target')
+parser.add_argument('--use_ema', type=int, default=0,
+                    help='average trainable prediction-module parameters late in training')
+parser.add_argument('--ema_decay', type=float, default=0.999,
+                    help='exponential moving average decay')
+parser.add_argument('--ema_start_epoch', type=int, default=150,
+                    help='first epoch included in exponential moving averaging')
 parser.add_argument('--hodge_projector_mode', type=str, default='off',
                     help='Hodge projector mode. select from [off, eval_only, train_eval]')
 parser.add_argument('--hodge_anchor_count', type=int, default=128,

@@ -471,7 +471,11 @@ class DrivAerMLLearnableDynamics(_BaseLearnableDynamics):
             base_angle = cond_exp[..., 1:2]
         else:
             base_angle = torch.zeros_like(local_speed)
-        local_angle = base_angle + deltas[..., 1:2]
+        if deltas.shape[-1] >= 2:
+            angle_delta = deltas[..., 1:2]
+        else:
+            angle_delta = torch.zeros_like(local_speed)
+        local_angle = base_angle + angle_delta
 
         vx = torch.cos(math.pi * local_angle / 180.0)
         vy = torch.sin(math.pi * local_angle / 180.0)

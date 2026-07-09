@@ -2,6 +2,14 @@ import torch
 from tqdm import *
 
 
+SUPPORTED_NORM_TYPES = (
+    "UnitTransformer",
+    "UnitGaussianNormalizer",
+    "MaxAbsNormalizer",
+    "MinMaxNormalizer",
+)
+
+
 class IdentityTransformer():
     def __init__(self, X):
         self.mean = X.mean(dim=0, keepdim=True)
@@ -112,3 +120,73 @@ class UnitGaussianNormalizer(object):
     def cpu(self):
         self.mean = self.mean.cpu()
         self.std = self.std.cpu()
+
+
+class MaxAbsNormalizer:
+    def __init__(self, x, eps=1e-8):
+        self.scale = x.abs().amax(dim=(0, 1), keepdim=True).clamp_min(eps)
+
+    def to(self, device):
+        self.scale = self.scale.to(device)
+        return self
+
+    def cuda(self):
+        self.scale = self.scale.cuda()
+
+    def cpu(self):
+        self.scale = self.scale.cpu()
+
+    def encode(self, x):
+        return x / self.scale
+
+    def decode(self, x):
+        return x * self.scale
+
+
+class MinMaxNormalizer:
+    def __init__(self, x, eps=1e-8):
+        self.min = x.amin(dim=(0, 1), keepdim=True)
+        self.max = x.amax(dim=(0, 1), keepdim=True)
+        self.scale = (self.max - self.min).clamp_min(eps)
+
+    def to(self, device):
+        self.min = self.min.to(device)
+        self.max = self.max.to(device)
+        self.scale = self.scale.to(device)
+        return self
+
+    def cuda(self):
+        self.min = self.min.cuda()
+        self.max = self.max.cuda()
+        self.scale = self.scale.cuda()
+
+    def cpu(self):
+        self.min = self.min.cpu()
+        self.max = self.max.cpu()
+        self.scale = self.scale.cpu()
+
+    def encode(self, x):
+        return (x - self.min) / self.scale
+
+    def decode(self, x):
+        return x * self.scale + self.min
+
+
+def validate_norm_type(norm_type):
+    if norm_type not in SUPPORTED_NORM_TYPES:
+        raise ValueError(
+            f"Unsupported norm_type: {norm_type}. Must be one of {SUPPORTED_NORM_TYPES}."
+        )
+
+
+def build_output_normalizer(x, norm_type):
+    validate_norm_type(norm_type)
+    if norm_type == "UnitTransformer":
+        return UnitTransformer(x)
+    if norm_type == "UnitGaussianNormalizer":
+        return UnitGaussianNormalizer(x)
+    if norm_type == "MaxAbsNormalizer":
+        return MaxAbsNormalizer(x)
+    if norm_type == "MinMaxNormalizer":
+        return MinMaxNormalizer(x)
+    raise ValueError(f"Unhandled norm_type: {norm_type}")

@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="${REPO_ROOT:-$(cd "${SCRIPT_DIR}/../../.." && pwd)}"
+OUT_DIR="${REPO_ROOT}/analysis/crash_patchspectral_labelnorm"
+LOG_DIR="${OUT_DIR}/logs"
+PID_FILE="${OUT_DIR}/pids.txt"
+
+mkdir -p "${LOG_DIR}"
+: > "${PID_FILE}"
+
+JOBS=(
+  "4|d0_b4_nonorm|0|UnitTransformer|none"
+  "5|d1_b4_gaussian|1|UnitGaussianNormalizer|none"
+  "6|d2_b4_log1p_unit|1|UnitTransformer|log1p"
+  "7|d3_b4_sqrt_unit|1|UnitTransformer|sqrt"
+)
+
+for job in "${JOBS[@]}"; do
+  IFS='|' read -r gpu suffix normalize norm_type target_transform <<< "${job}"
+  log_path="${LOG_DIR}/${suffix}.log"
+  echo "Launching ${suffix} on GPU ${gpu}"
+  (
+    export GPU="${gpu}"
+    export SAVE_SUFFIX="${suffix}"
+    export NORMALIZE="${normalize}"
+    export NORM_TYPE="${norm_type}"
+    export CRASH_TARGET_TRANSFORM="${target_transform}"
+    export CRASH_PROMPT_MODE="impact_hybrid"
+    export USE_CONDITION_ADAPTER="0"
+    export CONDITION_FEATURE_MODE="basic"
+    export USE_CRASH_ANGLE_HEAD="0"
+    export PATCH_OUTPUT_MODE="output_residual"
+    export PATCH_LAYERS="4"
+    export PATCH_K="32"
+    export PATCH_CANDIDATE_SIZE="8192"
+    export PATCH_TOPK_POOL="8"
+    export PATCH_GATE_INIT="0.5"
+    export PATCH_LAMBDA="1e-4"
+    export PATCH_PERP_WEIGHT="0.3"
+    export LR="1e-3"
+    exec bash "${SCRIPT_DIR}/run_one_crash_patchspectral_rescue.sh"
+  ) > "${log_path}" 2>&1 < /dev/null &
+  echo "$!" >> "${PID_FILE}"
+done
+
+echo "Started PIDs:"
+cat "${PID_FILE}"
+
+watcher_log="${LOG_DIR}/auto_collect_after_finish.log"
+nohup env PID_FILE="${PID_FILE}" WATCH_REPO_ROOT="${REPO_ROOT}" bash -lc '
+set -euo pipefail
+pid_file="${PID_FILE}"
+repo_root="${WATCH_REPO_ROOT}"
+while true; do
+  alive=0
+  while read -r pid; do
+    if [[ -n "${pid}" ]] && kill -0 "${pid}" 2>/dev/null; then
+      alive=$((alive + 1))
+    fi
+  done < "${pid_file}"
+  date
+  echo "alive=${alive}"
+  if [[ "${alive}" -eq 0 ]]; then
+    break
+  fi
+  sleep 300
+done
+cd "${repo_root}"
+source /usr/opt/miniconda3/bin/activate
+conda activate geopt
+python scripts/finetune/crash_patchspectral_rescue/collect_crash_patchspectral_labelnorm.py
+' > "${watcher_log}" 2>&1 < /dev/null &
+
+echo "Watcher log: ${watcher_log}"

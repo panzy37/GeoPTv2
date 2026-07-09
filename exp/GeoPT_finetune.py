@@ -101,6 +101,7 @@ class Exp_Steady(Exp_Basic):
         self.prompt_adapter = self._build_prompt_adapter()
         self.condition_adapter = self._build_condition_adapter()
         self.output_residual_head = self._build_output_residual_head()
+        self.intermediate_base_head = self._build_intermediate_base_head()
         self.drivaer_pressure_adapter = self._build_drivaer_pressure_adapter()
         self.crash_angle_head = self._build_crash_angle_head()
         self.parity_head = self._build_parity_head()
@@ -125,7 +126,10 @@ class Exp_Steady(Exp_Basic):
         self._cached_spectral_deltas = None
         self._cached_spectral_output_delta = None
         self._cached_patch_spectral_z = None
+        self._cached_patch_spectral_prompt = None
         self._cached_patch_spectral_stats = {}
+        self._cached_intermediate_hidden = None
+        self._ema_state = None
         print(f"[Exp_Steady] dynamics_config={self.args.dynamics} loaded.")
 
     def _tensor_debug_summary(self, name, value):
@@ -348,6 +352,15 @@ class Exp_Steady(Exp_Basic):
             use_gate=bool(self.args.patch_spectral_use_gate),
             gate_hidden_dim=self.args.patch_spectral_gate_hidden,
             gate_init=self.args.patch_spectral_gate_init,
+            use_case_scale=bool(getattr(self.args, "patch_spectral_use_case_scale", 0)),
+            case_scale_hidden_dim=getattr(self.args, "patch_spectral_case_scale_hidden", 32),
+            use_hotspot_scale=bool(getattr(self.args, "patch_spectral_use_hotspot_scale", 0)),
+            hotspot_scale_hidden_dim=getattr(self.args, "patch_spectral_hotspot_scale_hidden", 32),
+            use_hotspot_mask=bool(getattr(self.args, "patch_spectral_use_hotspot_mask", 0)),
+            hotspot_mask_hidden_dim=getattr(self.args, "patch_spectral_hotspot_mask_hidden", 32),
+            hotspot_mask_init=getattr(self.args, "patch_spectral_hotspot_mask_init", 0.9),
+            secondary_k=getattr(self.args, "patch_spectral_secondary_k", 0),
+            crash_knn_normal_weight=getattr(self.args, "patch_spectral_crash_knn_normal_weight", 0.0),
             freq_mixer=self.args.patch_spectral_freq_mixer,
             freq_mixer_kernel=self.args.patch_spectral_freq_mixer_kernel,
             use_coeff_stats=bool(self.args.patch_spectral_use_coeff_stats),
@@ -361,6 +374,11 @@ class Exp_Steady(Exp_Basic):
             f"transform={self.args.patch_spectral_transform} "
             f"output_mode={self.args.patch_spectral_output_mode} "
             f"use_gate={self.args.patch_spectral_use_gate} "
+            f"case_scale={getattr(self.args, 'patch_spectral_use_case_scale', 0)} "
+            f"hotspot_scale={getattr(self.args, 'patch_spectral_use_hotspot_scale', 0)} "
+            f"hotspot_mask={getattr(self.args, 'patch_spectral_use_hotspot_mask', 0)} "
+            f"secondary_k={getattr(self.args, 'patch_spectral_secondary_k', 0)} "
+            f"crash_knn_normal_weight={getattr(self.args, 'patch_spectral_crash_knn_normal_weight', 0.0)} "
             f"freq_mixer={self.args.patch_spectral_freq_mixer} "
             f"coeff_stats={self.args.patch_spectral_use_coeff_stats}"
         )
@@ -567,6 +585,195 @@ class Exp_Steady(Exp_Basic):
         print(f"[OutputResidual] hidden_dim={self.args.output_residual_hidden}")
         count_parameters(head)
         return head
+
+    def _build_intermediate_base_head(self):
+        if not getattr(self.args, "use_intermediate_base_head", 0):
+            print("[IntermediateBase] disabled")
+            return None
+        if self._use_any_strict_full_physics():
+            raise ValueError("Intermediate base head is not supported together with strict full-physics modes.")
+        if self.condition_adapter is not None:
+            raise ValueError("Intermediate base head currently does not support condition_adapter.")
+
+        layer_idx = int(getattr(self.args, "intermediate_base_layer", 4))
+        if layer_idx < 0 or layer_idx >= int(self.args.n_layers) - 1:
+            raise ValueError(
+                f"intermediate_base_layer must be in [0, {int(self.args.n_layers) - 2}] for n_layers={self.args.n_layers}."
+            )
+
+        mode = str(getattr(self.args, "intermediate_base_mode", "additive"))
+        target = str(getattr(self.args, "intermediate_base_target", "label"))
+        if mode not in {"additive", "auxiliary", "residual", "gated_residual"}:
+            raise ValueError(f"Unsupported intermediate_base_mode: {mode}.")
+        if target not in {"label", "knn_smooth"}:
+            raise ValueError(f"Unsupported intermediate_base_target: {target}.")
+        if target == "knn_smooth" and self.patch_spectral_adapter is None:
+            raise ValueError("intermediate_base_target='knn_smooth' requires the patch spectral adapter.")
+
+        extra_layers = []
+        extra_layers_text = str(getattr(self.args, "intermediate_base_extra_layers", "")).strip()
+        if extra_layers_text:
+            extra_layers = [int(value.strip()) for value in extra_layers_text.split(",") if value.strip()]
+        if any(idx < 0 or idx >= int(self.args.n_layers) - 1 for idx in extra_layers):
+            raise ValueError(
+                f"intermediate_base_extra_layers must be in [0, {int(self.args.n_layers) - 2}]."
+            )
+        if layer_idx in extra_layers or len(set(extra_layers)) != len(extra_layers):
+            raise ValueError("intermediate_base_extra_layers must be unique and exclude intermediate_base_layer.")
+        extra_target = str(getattr(self.args, "intermediate_base_extra_target", "label"))
+        if extra_target not in {"label", "knn_smooth"}:
+            raise ValueError(f"Unsupported intermediate_base_extra_target: {extra_target}.")
+        if extra_target == "knn_smooth" and self.patch_spectral_adapter is None:
+            raise ValueError("A KNN-smoothed extra auxiliary target requires the patch spectral adapter.")
+
+        point_dim = self.train_loader.dataset.tensors[0].shape[-1]
+        case_dim = self.train_loader.dataset.tensors[2].shape[-1]
+        head = ZeroInitOutputResidualHead(
+            hidden_dim=self.args.n_hidden,
+            point_dim=point_dim,
+            prompt_dim=4,
+            case_dim=case_dim,
+            out_dim=self.args.out_dim,
+            residual_hidden_dim=self.args.intermediate_base_hidden,
+            zero_init=bool(getattr(self.args, "intermediate_base_zero_init", 0)),
+        ).cuda()
+        if mode == "gated_residual":
+            head.residual_gate = ZeroInitOutputResidualHead(
+                hidden_dim=self.args.n_hidden,
+                point_dim=point_dim,
+                prompt_dim=4,
+                case_dim=case_dim,
+                out_dim=self.args.out_dim,
+                residual_hidden_dim=self.args.intermediate_base_hidden,
+                zero_init=True,
+            ).cuda()
+        head.extra_heads = nn.ModuleDict(
+            {
+                str(idx): ZeroInitOutputResidualHead(
+                    hidden_dim=self.args.n_hidden,
+                    point_dim=point_dim,
+                    prompt_dim=4,
+                    case_dim=case_dim,
+                    out_dim=self.args.out_dim,
+                    residual_hidden_dim=self.args.intermediate_base_hidden,
+                    zero_init=False,
+                )
+                for idx in extra_layers
+            }
+        ).cuda()
+        if bool(getattr(self.args, "use_intermediate_hotspot_aux", 0)):
+            if self.patch_spectral_adapter is None:
+                raise ValueError("The hotspot auxiliary head requires the patch spectral adapter.")
+            head.hotspot_head = ZeroInitOutputResidualHead(
+                hidden_dim=self.args.n_hidden,
+                point_dim=point_dim,
+                prompt_dim=4,
+                case_dim=case_dim,
+                out_dim=self.args.out_dim,
+                residual_hidden_dim=self.args.intermediate_base_hidden,
+                zero_init=False,
+            ).cuda()
+        print(f"[IntermediateBase] enabled={True}")
+        print(
+            f"[IntermediateBase] layer={layer_idx} hidden_dim={self.args.intermediate_base_hidden} "
+            f"mode={mode} target={target} zero_init={getattr(self.args, 'intermediate_base_zero_init', 0)} "
+            f"detach={getattr(self.args, 'intermediate_base_detach', 1)} "
+            f"base_lambda={getattr(self.args, 'lambda_intermediate_base', 0.0)} "
+            f"residual_lambda={getattr(self.args, 'lambda_intermediate_residual', 0.0)} "
+            f"extra_layers={extra_layers} extra_target={extra_target} "
+            f"extra_weight={getattr(self.args, 'intermediate_base_extra_weight', 0.0)} "
+            f"hotspot={getattr(self.args, 'use_intermediate_hotspot_aux', 0)} "
+            f"hotspot_lambda={getattr(self.args, 'lambda_intermediate_hotspot', 0.0)} "
+            f"schedule={getattr(self.args, 'intermediate_base_schedule', 'constant')}"
+        )
+        count_parameters(head)
+        return head
+
+    def _intermediate_aux_factor(self, epoch: int) -> float:
+        schedule = str(getattr(self.args, "intermediate_base_schedule", "constant"))
+        if schedule == "constant":
+            return 1.0
+        if schedule != "cosine_decay":
+            raise ValueError(f"Unsupported intermediate_base_schedule: {schedule}.")
+        start = max(0, int(getattr(self.args, "intermediate_base_decay_start", 150)))
+        final_epoch = max(0, int(self.args.epochs) - 1)
+        if epoch <= start or final_epoch <= start:
+            return 1.0
+        progress = min(1.0, float(epoch - start) / float(final_epoch - start))
+        return 0.5 * (1.0 + float(np.cos(np.pi * progress)))
+
+    def _crash_frequency_output_loss(self, out, y):
+        if self.patch_spectral_adapter is None:
+            raise RuntimeError("Crash frequency output loss requires the patch spectral adapter.")
+        max_centers = max(1, int(getattr(self.args, "crash_frequency_loss_centers", 4096)))
+        out_patches = self.patch_spectral_adapter.point_value_patches(out, max_centers=max_centers)
+        y_patches = self.patch_spectral_adapter.point_value_patches(y, max_centers=max_centers)
+        transform = self.patch_spectral_adapter.haar.to(device=out.device, dtype=out.dtype)
+        coeff_out = torch.einsum("kn,bmnc->bmkc", transform, out_patches)
+        coeff_y = torch.einsum("kn,bmnc->bmkc", transform, y_patches)
+        modes = coeff_out.shape[2]
+        low_end = max(1, modes // 4)
+        mid_end = max(low_end + 1, modes // 2)
+        frequency_weights = coeff_out.new_full((modes,), 1.5)
+        frequency_weights[:low_end] = 0.5
+        frequency_weights[low_end:mid_end] = 1.0
+        frequency_weights = frequency_weights / frequency_weights.mean()
+        weighted_error = (
+            (coeff_out - coeff_y).pow(2) * frequency_weights.view(1, 1, -1, 1)
+        ).mean().sqrt()
+        target_scale = coeff_y.pow(2).mean().sqrt().clamp_min(1e-6)
+        return weighted_error / target_scale
+
+    def _ema_prediction_modules(self):
+        return {
+            name: module
+            for name, module in {
+                "model": self.model,
+                "learnable_dynamics_prompt": self.learnable_dynamics_prompt,
+                "learnable_prompt_fusion": self.learnable_prompt_fusion,
+                "rff_spectral_branch": self.rff_spectral_branch,
+                "patch_spectral_adapter": self.patch_spectral_adapter,
+                "crash_aligned_prompt": self.crash_aligned_prompt,
+                "local_dynamics_nonlocal": self.local_dynamics_nonlocal,
+                "prompt_calibrator": self.prompt_calibrator,
+                "prompt_adapter": self.prompt_adapter,
+                "condition_adapter": self.condition_adapter,
+                "output_residual_head": self.output_residual_head,
+                "drivaer_pressure_adapter": self.drivaer_pressure_adapter,
+                "crash_angle_head": self.crash_angle_head,
+                "parity_head": self.parity_head,
+            }.items()
+            if module is not None
+        }
+
+    def _update_ema(self):
+        decay = float(getattr(self.args, "ema_decay", 0.999))
+        if not 0.0 <= decay < 1.0:
+            raise ValueError("ema_decay must be in [0, 1).")
+        named_parameters = {
+            f"{module_name}.{param_name}": param
+            for module_name, module in self._ema_prediction_modules().items()
+            for param_name, param in module.named_parameters()
+        }
+        if self._ema_state is None:
+            self._ema_state = {
+                name: param.detach().clone()
+                for name, param in named_parameters.items()
+            }
+            print(f"[EMA] initialized with {len(self._ema_state)} parameter tensors")
+            return
+        with torch.no_grad():
+            for name, param in named_parameters.items():
+                self._ema_state[name].mul_(decay).add_(param.detach(), alpha=1.0 - decay)
+
+    def _apply_ema(self):
+        if self._ema_state is None:
+            raise RuntimeError("EMA was requested but no averaged parameters were collected.")
+        with torch.no_grad():
+            for module_name, module in self._ema_prediction_modules().items():
+                for param_name, param in module.named_parameters():
+                    param.copy_(self._ema_state[f"{module_name}.{param_name}"])
+        print("[EMA] applied averaged prediction parameters before final checkpoint save")
 
     def _build_drivaer_pressure_adapter(self):
         if not getattr(self.args, "use_drivaer_pressure_adapter", 0):
@@ -1037,6 +1244,32 @@ class Exp_Steady(Exp_Basic):
             return tensor
         return self._crash_target_transform().decode(tensor)
 
+    def _select_prompt_component(self, source: str, fallback_prompt: torch.Tensor):
+        source = str(source or "auto").lower()
+        components = getattr(self, "_last_prompt_components", {})
+        if source in {"auto", "backbone", "used"}:
+            return fallback_prompt
+        if source in components and components[source] is not None:
+            return components[source]
+        if source.endswith("_detached"):
+            base_source = source[: -len("_detached")]
+            if base_source in components and components[base_source] is not None:
+                return components[base_source].detach()
+        supported = [
+            "auto",
+            "backbone",
+            "manual",
+            "manual_detached",
+            "learnable",
+            "learnable_detached",
+            "fused",
+            "fused_detached",
+        ]
+        raise ValueError(
+            f"Unsupported or unavailable prompt source '{source}'. "
+            f"Available components={list(components.keys())}; supported={supported}."
+        )
+
     def _build_prompt(self, x, cond):
         if cond.ndim == 2:
             cond = cond.unsqueeze(1)
@@ -1052,11 +1285,7 @@ class Exp_Steady(Exp_Basic):
             manual_prompt = self.prompt_builder(x, cond)
             learnable_prompt = self.learnable_dynamics_prompt(x, cond)
             prompt_delta = learnable_prompt - manual_prompt
-            self._last_prompt_components = {
-                "manual_prompt": manual_prompt,
-                "learnable_prompt": learnable_prompt,
-                "prompt_delta": prompt_delta,
-            }
+            fused_prompt = None
             if self.learnable_prompt_fusion is not None:
                 try:
                     ensure_module_finite("build_prompt.learnable_prompt_fusion_pre_forward", self.learnable_prompt_fusion)
@@ -1071,9 +1300,24 @@ class Exp_Steady(Exp_Basic):
                     learnable_prompt,
                     return_stats=True,
                 )
+                fused_prompt = prompt
                 prompt_stats.update(fusion_stats)
             else:
                 prompt = learnable_prompt
+            self._last_prompt_components = {
+                "manual": manual_prompt,
+                "learnable": learnable_prompt,
+                "fused": fused_prompt,
+                "manual_prompt": manual_prompt,
+                "learnable_prompt": learnable_prompt,
+                "fused_prompt": fused_prompt,
+                "prompt_delta": prompt_delta,
+            }
+            backbone_source = getattr(self.args, "backbone_prompt_source", "auto")
+            if str(backbone_source).lower() != "auto":
+                prompt = self._select_prompt_component(backbone_source, prompt)
+            self._last_prompt_components["backbone"] = prompt
+            self._last_prompt_components["backbone_prompt"] = prompt
             if not torch.isfinite(prompt).all():
                 self._raise_nonfinite(
                     "build_prompt",
@@ -1087,10 +1331,23 @@ class Exp_Steady(Exp_Basic):
         else:
             prompt = self.prompt_builder(x, cond)
             self._last_prompt_components = {
+                "manual": prompt,
+                "backbone": prompt,
                 "manual_prompt": prompt,
                 "learnable_prompt": None,
+                "fused_prompt": None,
+                "backbone_prompt": prompt,
                 "prompt_delta": torch.zeros_like(prompt),
             }
+            backbone_source = str(getattr(self.args, "backbone_prompt_source", "auto")).lower()
+            if backbone_source not in {"auto", "manual", "manual_detached", "backbone", "used"}:
+                raise ValueError(
+                    f"backbone_prompt_source='{backbone_source}' requires use_learnable_dynamics_prompt=1."
+                )
+            if backbone_source == "manual_detached":
+                prompt = prompt.detach()
+                self._last_prompt_components["backbone"] = prompt
+                self._last_prompt_components["backbone_prompt"] = prompt
             if not torch.isfinite(prompt).all():
                 self._raise_nonfinite(
                     "build_prompt_manual",
@@ -1280,6 +1537,7 @@ class Exp_Steady(Exp_Basic):
         self._set_module_grad(self.prompt_adapter, True)
         self._set_module_grad(self.condition_adapter, True)
         self._set_module_grad(self.output_residual_head, True)
+        self._set_module_grad(self.intermediate_base_head, True)
         self._set_module_grad(self.drivaer_pressure_adapter, True)
         self._set_module_grad(self.crash_angle_head, True)
         self._set_module_grad(self.parity_head, True)
@@ -1307,6 +1565,7 @@ class Exp_Steady(Exp_Basic):
         self._set_module_grad(self.prompt_adapter, False)
         self._set_module_grad(self.condition_adapter, False)
         self._set_module_grad(self.output_residual_head, False)
+        self._set_module_grad(self.intermediate_base_head, False)
         self._set_module_grad(self.drivaer_pressure_adapter, False)
         self._set_module_grad(self.crash_angle_head, False)
         self._set_module_grad(self.parity_head, False)
@@ -1374,6 +1633,7 @@ class Exp_Steady(Exp_Basic):
         self._set_module_grad(self.prompt_adapter, False)
         self._set_module_grad(self.condition_adapter, False)
         self._set_module_grad(self.output_residual_head, False)
+        self._set_module_grad(self.intermediate_base_head, False)
         self._set_module_grad(self.drivaer_pressure_adapter, False)
         self._set_module_grad(self.crash_angle_head, False)
         self._set_module_grad(self.parity_head, False)
@@ -1406,6 +1666,7 @@ class Exp_Steady(Exp_Basic):
         self._set_module_grad(self.prompt_adapter, False)
         self._set_module_grad(self.condition_adapter, False)
         self._set_module_grad(self.output_residual_head, False)
+        self._set_module_grad(self.intermediate_base_head, False)
         self._set_module_grad(self.drivaer_pressure_adapter, False)
         self._set_module_grad(self.crash_angle_head, False)
         self._set_module_grad(self.parity_head, False)
@@ -1480,6 +1741,7 @@ class Exp_Steady(Exp_Basic):
             self.prompt_calibrator,
             self.prompt_adapter,
             self.output_residual_head,
+            self.intermediate_base_head,
             self.drivaer_pressure_adapter,
             self.crash_angle_head,
             self.parity_head,
@@ -1499,6 +1761,16 @@ class Exp_Steady(Exp_Basic):
         self._ensure_final_block_head_finite(active_backbone, "forward_model")
         spectral_deltas = self._cached_spectral_deltas
         patch_spectral_z = self._cached_patch_spectral_z
+        intermediate_hidden = None
+        base_layer_indices = set()
+        if getattr(self.args, "use_intermediate_base_head", 0):
+            base_layer_indices.add(int(getattr(self.args, "intermediate_base_layer", -1)))
+            extra_layers_text = str(getattr(self.args, "intermediate_base_extra_layers", "")).strip()
+            if extra_layers_text:
+                base_layer_indices.update(
+                    int(value.strip()) for value in extra_layers_text.split(",") if value.strip()
+                )
+            intermediate_hidden = {}
         if self.condition_adapter is None:
             hidden = self._embed_backbone(self.model, pos_xyz, fx)
             patch_stats = {}
@@ -1529,6 +1801,8 @@ class Exp_Steady(Exp_Basic):
                     patch_delta_terms.append(patch_delta_l2)
                     if patch_gate is not None:
                         patch_stats[f"patch_spectral_gate_mean_{idx}"] = patch_gate.mean()
+                if idx in base_layer_indices:
+                    intermediate_hidden[idx] = hidden
             penultimate = hidden
             final_block = self.model.blocks[-1]
             if self.model.args.checkpoint:
@@ -1544,7 +1818,7 @@ class Exp_Steady(Exp_Basic):
                 ]
                 if gate_terms:
                     patch_stats["patch_spectral_gate_mean"] = torch.stack(gate_terms).mean()
-            return out, penultimate, patch_stats
+            return out, penultimate, intermediate_hidden, patch_stats
 
         cond_feats = self._cached_cond_feats
         want_adapter_stats = getattr(self, "_want_adapter_stats", False)
@@ -1564,7 +1838,7 @@ class Exp_Steady(Exp_Basic):
                 spectral_deltas=spectral_deltas,
                 return_adapter_stats=True,
             )
-            return out, penultimate, adapter_stats
+            return out, penultimate, None, adapter_stats
         out, penultimate = self.condition_adapter.forward_with_cond_features(
             pos_xyz,
             fx,
@@ -1573,7 +1847,7 @@ class Exp_Steady(Exp_Basic):
             spectral_deltas=spectral_deltas,
             return_adapter_stats=False,
         )
-        return out, penultimate, {}
+        return out, penultimate, None, {}
 
     def _forward_aux_raw_state(self, pos, cond):
         saved_prompt = getattr(self, "_cached_prompt_used", None)
@@ -1597,7 +1871,7 @@ class Exp_Steady(Exp_Basic):
                     y=None,
                     prompt_delta=prompt_delta,
                 )
-            out, _, _ = self._forward_model_with_hidden(spatial, model_fx, retrieval_context=retrieval_context)
+            out, _, _, _ = self._forward_model_with_hidden(spatial, model_fx, retrieval_context=retrieval_context)
             return out, prompt_used, cond_for_model
         finally:
             self._cached_prompt_used = saved_prompt
@@ -1722,7 +1996,9 @@ class Exp_Steady(Exp_Basic):
         self._cached_spectral_deltas = None
         self._cached_spectral_output_delta = None
         self._cached_patch_spectral_z = None
+        self._cached_patch_spectral_prompt = None
         self._cached_patch_spectral_stats = {}
+        self._cached_intermediate_hidden = None
         self._want_adapter_stats = (return_stats or self.args.lambda_adapter > 0)
         if self.condition_adapter is not None:
             self._cached_cond_feats = self._build_condition_features(
@@ -1743,12 +2019,28 @@ class Exp_Steady(Exp_Basic):
             self._cached_spectral_output_delta = spectral_output_delta
             aux_stats.update(spectral_stats)
         if self.patch_spectral_adapter is not None:
-            patch_z, patch_stats = self.patch_spectral_adapter(pos, cond_for_model, prompt=prompt_used)
+            patch_prompt_source = getattr(self.args, "patch_spectral_prompt_source", "backbone")
+            patch_prompt = self._select_prompt_component(patch_prompt_source, prompt_used)
+            if not torch.isfinite(patch_prompt).all():
+                self._raise_nonfinite(
+                    "patch_spectral_prompt",
+                    prompt_used=prompt_used,
+                    patch_prompt=patch_prompt,
+                )
+            patch_z, patch_stats = self.patch_spectral_adapter(pos, cond_for_model, prompt=patch_prompt)
+            self._cached_patch_spectral_prompt = patch_prompt
             self._cached_patch_spectral_z = patch_z
             self._cached_patch_spectral_stats = patch_stats
             aux_stats.update(patch_stats)
+            if patch_prompt.shape == prompt_used.shape:
+                aux_stats["patch_spectral_prompt_delta_abs"] = (patch_prompt - prompt_used).abs().mean()
 
-        out, penultimate, adapter_stats = self._forward_model_with_hidden(spatial, model_fx, retrieval_context=retrieval_context)
+        out, penultimate, intermediate_hidden, adapter_stats = self._forward_model_with_hidden(
+            spatial,
+            model_fx,
+            retrieval_context=retrieval_context,
+        )
+        self._cached_intermediate_hidden = intermediate_hidden
         self._ensure_finite(
             "forward_model",
             out=out,
@@ -1826,6 +2118,81 @@ class Exp_Steady(Exp_Basic):
             y=y,
             aux_stats=aux_stats,
         )
+        base_mode = str(getattr(self.args, "intermediate_base_mode", "additive"))
+        should_run_base = self.intermediate_base_head is not None and not (
+            base_mode == "auxiliary" and not self.intermediate_base_head.training
+        )
+        if should_run_base:
+            base_layer_idx = int(getattr(self.args, "intermediate_base_layer", -1))
+            if intermediate_hidden is None or base_layer_idx not in intermediate_hidden:
+                raise RuntimeError(
+                    "Intermediate base head is enabled but no intermediate hidden state was captured. "
+                    "Check intermediate_base_layer or unsupported backbone path."
+                )
+            case_cond = repeat_case_cond_to_points(cond_for_model, pos.shape[1])
+            base_pred = self.intermediate_base_head(
+                hidden=intermediate_hidden[base_layer_idx],
+                point_feats=frame_pos,
+                prompt=prompt_used,
+                case_cond=case_cond,
+                return_delta=True,
+            )
+            aux_stats["intermediate_base_pred"] = base_pred
+            aux_stats["intermediate_base_l2"] = base_pred.pow(2).mean()
+            fused_base = base_pred.detach() if bool(getattr(self.args, "intermediate_base_detach", 1)) else base_pred
+            main_pred = out
+            aux_stats["intermediate_main_pred"] = main_pred
+            if len(self.intermediate_base_head.extra_heads) > 0:
+                extra_preds = {}
+                for layer_key, extra_head in self.intermediate_base_head.extra_heads.items():
+                    layer = int(layer_key)
+                    if layer not in intermediate_hidden:
+                        raise RuntimeError(f"Missing hidden state for intermediate auxiliary layer {layer}.")
+                    extra_preds[layer_key] = extra_head(
+                        hidden=intermediate_hidden[layer],
+                        point_feats=frame_pos,
+                        prompt=prompt_used,
+                        case_cond=case_cond,
+                        return_delta=True,
+                    )
+                aux_stats["intermediate_extra_preds"] = extra_preds
+            if hasattr(self.intermediate_base_head, "hotspot_head"):
+                aux_stats["intermediate_hotspot_pred"] = self.intermediate_base_head.hotspot_head(
+                    hidden=intermediate_hidden[base_layer_idx],
+                    point_feats=frame_pos,
+                    prompt=prompt_used,
+                    case_cond=case_cond,
+                    return_delta=True,
+                )
+            if base_mode == "auxiliary":
+                aux_stats["intermediate_base_fuse_l2"] = out.new_tensor(0.0)
+            elif base_mode in {"additive", "residual"}:
+                out = fused_base + main_pred
+                aux_stats["intermediate_residual_pred"] = main_pred
+                aux_stats["intermediate_base_fuse_l2"] = fused_base.pow(2).mean()
+            elif base_mode == "gated_residual":
+                case_cond = repeat_case_cond_to_points(cond_for_model, pos.shape[1])
+                gate_logits = self.intermediate_base_head.residual_gate(
+                    hidden=penultimate,
+                    point_feats=frame_pos,
+                    prompt=prompt_used,
+                    case_cond=case_cond,
+                    return_delta=True,
+                )
+                residual_gate = 1.0 + torch.tanh(gate_logits)
+                residual_pred = residual_gate * main_pred
+                out = fused_base + residual_pred
+                aux_stats["intermediate_residual_pred"] = residual_pred
+                aux_stats["intermediate_residual_gate_mean"] = residual_gate.mean()
+                aux_stats["intermediate_base_fuse_l2"] = fused_base.pow(2).mean()
+            else:
+                raise RuntimeError(f"Unsupported intermediate base mode: {base_mode}.")
+            self._ensure_finite(
+                "intermediate_base_fusion",
+                base_pred=base_pred,
+                out=out,
+                intermediate_base_l2=aux_stats["intermediate_base_l2"],
+            )
         if self.output_residual_head is not None:
             case_cond = repeat_case_cond_to_points(cond_for_model, pos.shape[1])
             delta_y = self.output_residual_head(
@@ -1860,12 +2227,15 @@ class Exp_Steady(Exp_Basic):
             patch_output_delta, patch_output_gate = self.patch_spectral_adapter.output_residual(
                 self._cached_patch_spectral_z,
                 hidden=penultimate,
+                cond=cond_for_model,
                 return_gate=True,
             )
             out = out + patch_output_delta
             aux_stats["patch_spectral_output_l2"] = patch_output_delta.pow(2).mean()
             if patch_output_gate is not None:
                 aux_stats["patch_spectral_gate_mean"] = patch_output_gate.mean()
+            if getattr(self.patch_spectral_adapter, "_last_output_residual_stats", None):
+                aux_stats.update(self.patch_spectral_adapter._last_output_residual_stats)
             self._ensure_finite(
                 "patch_spectral_output_residual",
                 patch_output_delta=patch_output_delta,
@@ -1977,6 +2347,8 @@ class Exp_Steady(Exp_Basic):
             payload["condition_adapter"] = self.condition_adapter.adapter_state_dict()
         if self.output_residual_head is not None:
             payload["output_residual_head"] = self.output_residual_head.state_dict()
+        if self.intermediate_base_head is not None:
+            payload["intermediate_base_head"] = self.intermediate_base_head.state_dict()
         if self.drivaer_pressure_adapter is not None:
             payload["drivaer_pressure_adapter"] = self.drivaer_pressure_adapter.state_dict()
         if self.crash_angle_head is not None:
@@ -2030,6 +2402,8 @@ class Exp_Steady(Exp_Basic):
                 self.condition_adapter.load_adapter_state_dict(state["condition_adapter"])
             if self.output_residual_head is not None and "output_residual_head" in state:
                 self.output_residual_head.load_state_dict(state["output_residual_head"])
+            if self.intermediate_base_head is not None and "intermediate_base_head" in state:
+                self.intermediate_base_head.load_state_dict(state["intermediate_base_head"])
             if self.drivaer_pressure_adapter is not None and "drivaer_pressure_adapter" in state:
                 self.drivaer_pressure_adapter.load_state_dict(state["drivaer_pressure_adapter"])
             if self.crash_angle_head is not None and "crash_angle_head" in state:
@@ -2066,6 +2440,8 @@ class Exp_Steady(Exp_Basic):
             self.condition_adapter.eval()
         if self.output_residual_head is not None:
             self.output_residual_head.eval()
+        if self.intermediate_base_head is not None:
+            self.intermediate_base_head.eval()
         if self.drivaer_pressure_adapter is not None:
             self.drivaer_pressure_adapter.eval()
         if self.crash_angle_head is not None:
@@ -2214,6 +2590,8 @@ class Exp_Steady(Exp_Basic):
         test_loss_list = []
 
         for ep in range(self.args.epochs):
+            if hasattr(self.train_loader.dataset, "set_epoch"):
+                self.train_loader.dataset.set_epoch(ep)
             spectral_only_active = self._set_rff_spectral_stage()
             patch_spectral_only_active = False
             if not spectral_only_active:
@@ -2245,6 +2623,8 @@ class Exp_Steady(Exp_Basic):
                 self.condition_adapter.train()
             if self.output_residual_head is not None:
                 self.output_residual_head.train()
+            if self.intermediate_base_head is not None:
+                self.intermediate_base_head.train()
             if self.drivaer_pressure_adapter is not None:
                 self.drivaer_pressure_adapter.train()
             if self.crash_angle_head is not None:
@@ -2321,6 +2701,10 @@ class Exp_Steady(Exp_Basic):
             local_dynamics_delta_meter = 0.0
             local_dynamics_shift_meter = 0.0
             output_residual_meter = 0.0
+            intermediate_base_sup_meter = 0.0
+            intermediate_base_fuse_meter = 0.0
+            intermediate_extra_sup_meter = 0.0
+            intermediate_hotspot_sup_meter = 0.0
             drivaer_adapter_reg_meter = 0.0
             drivaer_adapter_delta_meter = 0.0
             drivaer_adapter_surface_delta_meter = 0.0
@@ -2331,12 +2715,16 @@ class Exp_Steady(Exp_Basic):
             crash_aux_nonneg_meter = 0.0
             crash_aux_total_meter = 0.0
             crash_hotspot_ratio_meter = 0.0
+            crash_residual_ohem_meter = 0.0
+            crash_soft_ohem_meter = 0.0
+            crash_frequency_loss_meter = 0.0
             condition_consistency_meter = 0.0
             condition_perturb_meter = 0.0
             direction_aux_meter = 0.0
             drivaer_pressure_loss_meter = 0.0
             drivaer_velocity_loss_meter = 0.0
             drivaer_wake_loss_meter = 0.0
+            intermediate_aux_factor = self._intermediate_aux_factor(ep)
 
             for pos, fx, cond, y in self.train_loader:
                 pos, fx, cond, y = pos.cuda(), fx.cuda(), cond.cuda(), y.cuda()
@@ -2375,6 +2763,127 @@ class Exp_Steady(Exp_Basic):
                 )
                 loss = sup_loss
                 sup_loss_meter += sup_loss.item()
+                has_intermediate_aux = self.intermediate_base_head is not None and any(
+                    weight > 0
+                    for weight in [
+                        float(getattr(self.args, "lambda_intermediate_base", 0.0)),
+                        float(getattr(self.args, "lambda_intermediate_residual", 0.0)),
+                        float(getattr(self.args, "intermediate_base_extra_weight", 0.0)),
+                        float(getattr(self.args, "lambda_intermediate_hotspot", 0.0)),
+                    ]
+                )
+                if has_intermediate_aux:
+                    base_pred = aux_stats.get("intermediate_base_pred", None)
+                    if base_pred is None:
+                        raise RuntimeError("Intermediate base head is enabled but intermediate_base_pred is missing.")
+                    target_cache = {"label": y}
+
+                    def resolve_aux_target(target_mode):
+                        if target_mode not in target_cache:
+                            if target_mode != "knn_smooth":
+                                raise RuntimeError(f"Unsupported intermediate auxiliary target: {target_mode}.")
+                            target_cache[target_mode] = self.patch_spectral_adapter.smooth_point_values(y)
+                        return target_cache[target_mode]
+
+                    base_target = resolve_aux_target(
+                        str(getattr(self.args, "intermediate_base_target", "label"))
+                    )
+                    base_weight = float(getattr(self.args, "lambda_intermediate_base", 0.0))
+                    if base_weight > 0:
+                        base_sup_loss = myloss(base_pred, base_target)
+                        loss = loss + intermediate_aux_factor * base_weight * base_sup_loss
+                        intermediate_base_sup_meter += base_sup_loss.item()
+                    intermediate_base_fuse_meter += aux_stats.get("intermediate_base_fuse_l2", out.new_tensor(0.0)).item()
+                    residual_weight = float(getattr(self.args, "lambda_intermediate_residual", 0.0))
+                    if residual_weight > 0:
+                        residual_pred = aux_stats.get("intermediate_residual_pred", None)
+                        if residual_pred is None:
+                            raise RuntimeError(
+                                "Intermediate residual supervision requires mode='residual' or 'gated_residual'."
+                            )
+                        residual_target = y - base_target
+                        residual_sup_loss = myloss(residual_pred, residual_target)
+                        loss = loss + intermediate_aux_factor * residual_weight * residual_sup_loss
+                    extra_weight = float(getattr(self.args, "intermediate_base_extra_weight", 0.0))
+                    extra_preds = aux_stats.get("intermediate_extra_preds", {})
+                    if extra_weight > 0:
+                        if not extra_preds:
+                            raise RuntimeError("Additional intermediate auxiliary weight requires extra heads.")
+                        extra_target = resolve_aux_target(
+                            str(getattr(self.args, "intermediate_base_extra_target", "label"))
+                        )
+                        per_head_weight = extra_weight / len(extra_preds)
+                        for extra_pred in extra_preds.values():
+                            extra_sup_loss = myloss(extra_pred, extra_target)
+                            loss = loss + intermediate_aux_factor * per_head_weight * extra_sup_loss
+                            intermediate_extra_sup_meter += extra_sup_loss.item() / len(extra_preds)
+                    hotspot_weight = float(getattr(self.args, "lambda_intermediate_hotspot", 0.0))
+                    if hotspot_weight > 0:
+                        hotspot_pred = aux_stats.get("intermediate_hotspot_pred", None)
+                        if hotspot_pred is None:
+                            raise RuntimeError("Hotspot auxiliary weight requires use_intermediate_hotspot_aux=1.")
+                        hotspot_target = y - resolve_aux_target("knn_smooth")
+                        hotspot_sup_loss = myloss(hotspot_pred, hotspot_target)
+                        loss = loss + intermediate_aux_factor * hotspot_weight * hotspot_sup_loss
+                        intermediate_hotspot_sup_meter += hotspot_sup_loss.item()
+                if bool(getattr(self.args, "use_crash_residual_ohem", 0)) and self.args.dynamics == "crash":
+                    ohem_start = max(0, int(getattr(self.args, "crash_residual_ohem_start_epoch", 50)))
+                    ohem_weight = float(getattr(self.args, "crash_residual_ohem_weight", 0.0))
+                    if ep >= ohem_start and ohem_weight > 0:
+                        ratio = float(getattr(self.args, "crash_residual_ohem_ratio", 0.2))
+                        if not 0.0 < ratio <= 1.0:
+                            raise ValueError("crash_residual_ohem_ratio must be in (0, 1].")
+                        point_error = (out - y).pow(2).mean(dim=-1)
+                        hard_count = max(1, min(point_error.shape[1], int(round(ratio * point_error.shape[1]))))
+                        hard_indices = torch.topk(
+                            point_error.detach(),
+                            k=hard_count,
+                            dim=1,
+                            largest=True,
+                            sorted=False,
+                        ).indices
+                        gather_indices = hard_indices.unsqueeze(-1).expand(-1, -1, out.shape[-1])
+                        hard_out = torch.gather(out, dim=1, index=gather_indices)
+                        hard_y = torch.gather(y, dim=1, index=gather_indices)
+                        hard_loss = myloss(hard_out, hard_y)
+                        ramp_epochs = max(1, int(getattr(self.args, "crash_residual_ohem_ramp_epochs", 20)))
+                        ohem_factor = min(1.0, float(ep - ohem_start + 1) / float(ramp_epochs))
+                        loss = loss + ohem_factor * ohem_weight * hard_loss
+                        crash_residual_ohem_meter += hard_loss.item()
+                if bool(getattr(self.args, "use_crash_soft_ohem", 0)) and self.args.dynamics == "crash":
+                    if bool(getattr(self.args, "use_crash_residual_ohem", 0)):
+                        raise ValueError("Hard and soft crash OHEM cannot be enabled together.")
+                    soft_start = max(0, int(getattr(self.args, "crash_residual_ohem_start_epoch", 50)))
+                    soft_weight = float(getattr(self.args, "crash_soft_ohem_weight", 0.0))
+                    if ep >= soft_start and soft_weight > 0:
+                        residual = (out - y).pow(2).mean(dim=-1).sqrt().detach()
+                        power = float(getattr(self.args, "crash_soft_ohem_power", 1.5))
+                        max_weight = float(getattr(self.args, "crash_soft_ohem_max_weight", 5.0))
+                        normalized = residual / residual.mean(dim=1, keepdim=True).clamp_min(1e-8)
+                        point_weights = (1.0 + normalized.clamp_min(0.0).pow(power)).clamp_max(max_weight)
+                        point_weights = point_weights / point_weights.mean(dim=1, keepdim=True)
+                        weighted_diff = point_weights.unsqueeze(-1) * (out - y).pow(2)
+                        weighted_target = point_weights.unsqueeze(-1) * y.pow(2)
+                        soft_loss = weighted_diff.sum(dim=(1, 2)).sqrt() / weighted_target.sum(
+                            dim=(1, 2)
+                        ).sqrt().clamp_min(1e-8)
+                        soft_loss = soft_loss.sum()
+                        ramp_epochs = max(1, int(getattr(self.args, "crash_residual_ohem_ramp_epochs", 20)))
+                        soft_factor = min(1.0, float(ep - soft_start + 1) / float(ramp_epochs))
+                        loss = loss + soft_factor * soft_weight * soft_loss
+                        crash_soft_ohem_meter += soft_loss.item()
+                if bool(getattr(self.args, "use_crash_frequency_loss", 0)) and self.args.dynamics == "crash":
+                    frequency_start = max(0, int(getattr(self.args, "crash_frequency_loss_start_epoch", 50)))
+                    frequency_weight = float(getattr(self.args, "crash_frequency_loss_weight", 0.0))
+                    if ep >= frequency_start and frequency_weight > 0:
+                        frequency_loss = self._crash_frequency_output_loss(out, y)
+                        ramp_epochs = max(1, int(getattr(self.args, "crash_frequency_loss_ramp_epochs", 20)))
+                        frequency_factor = min(
+                            1.0,
+                            float(ep - frequency_start + 1) / float(ramp_epochs),
+                        )
+                        loss = loss + frequency_factor * frequency_weight * frequency_loss
+                        crash_frequency_loss_meter += frequency_loss.item()
                 if getattr(self.args, "use_direction_aux_loss", 0):
                     direction_aux = compute_direction_aux_loss(
                         self.args.dynamics,
@@ -2596,6 +3105,11 @@ class Exp_Steady(Exp_Basic):
                     torch.nn.utils.clip_grad_norm_(trainable_params, self.args.max_grad_norm)
                 optimizer.step()
 
+                if bool(getattr(self.args, "use_ema", 0)) and ep >= int(
+                    getattr(self.args, "ema_start_epoch", 150)
+                ):
+                    self._update_ema()
+
                 if self.args.scheduler == "OneCycleLR":
                     scheduler.step()
 
@@ -2636,6 +3150,14 @@ class Exp_Steady(Exp_Basic):
                 print(f"local_dynamics_prompt_shift_l2:{local_dynamics_shift_meter / self.args.ntrain:.6f}")
             if self.output_residual_head is not None and self.args.lambda_output_residual > 0:
                 print(f"output_residual_l2:{output_residual_meter / self.args.ntrain:.6f}")
+            if self.intermediate_base_head is not None and self.args.lambda_intermediate_base > 0:
+                print(
+                    f"intermediate_base_sup:{intermediate_base_sup_meter / self.args.ntrain:.6f} "
+                    f"intermediate_base_fuse_l2:{intermediate_base_fuse_meter / self.args.ntrain:.6f} "
+                    f"intermediate_extra_sup:{intermediate_extra_sup_meter / self.args.ntrain:.6f} "
+                    f"intermediate_hotspot_sup:{intermediate_hotspot_sup_meter / self.args.ntrain:.6f} "
+                    f"intermediate_aux_factor:{intermediate_aux_factor:.6f}"
+                )
             if self.drivaer_pressure_adapter is not None:
                 print(
                     f"drivaer_adapter_reg:{drivaer_adapter_reg_meter / self.args.ntrain:.6f} "
@@ -2752,6 +3274,12 @@ class Exp_Steady(Exp_Basic):
                     f"crash_aux_total:{crash_aux_total_meter / self.args.ntrain:.6f} "
                     f"crash_hotspot_ratio:{crash_hotspot_ratio_meter / self.args.ntrain:.6f}"
                 )
+            if bool(getattr(self.args, "use_crash_residual_ohem", 0)):
+                print(f"crash_residual_ohem:{crash_residual_ohem_meter / self.args.ntrain:.6f}")
+            if bool(getattr(self.args, "use_crash_soft_ohem", 0)):
+                print(f"crash_soft_ohem:{crash_soft_ohem_meter / self.args.ntrain:.6f}")
+            if bool(getattr(self.args, "use_crash_frequency_loss", 0)):
+                print(f"crash_frequency_loss:{crash_frequency_loss_meter / self.args.ntrain:.6f}")
             if self.condition_consistency is not None and self.args.condition_consistency_weight > 0:
                 print(
                     f"condition_consistency:{condition_consistency_meter / self.args.ntrain:.6f} "
@@ -2784,6 +3312,8 @@ class Exp_Steady(Exp_Basic):
                 np.save(os.path.join("./training_logs", self.args.save_name + "_train_loss.npy"), np.array(train_loss_list))
                 np.save(os.path.join("./training_logs", self.args.save_name + "_test_loss.npy"), np.array(test_loss_list))
 
+        if bool(getattr(self.args, "use_ema", 0)):
+            self._apply_ema()
         print("final save models")
         self._save_checkpoint()
         if not os.path.exists("./training_logs"):
@@ -2823,6 +3353,8 @@ class Exp_Steady(Exp_Basic):
             self.condition_adapter.eval()
         if self.output_residual_head is not None:
             self.output_residual_head.eval()
+        if self.intermediate_base_head is not None:
+            self.intermediate_base_head.eval()
         if self.drivaer_pressure_adapter is not None:
             self.drivaer_pressure_adapter.eval()
         if self.crash_angle_head is not None:

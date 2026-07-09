@@ -99,6 +99,18 @@ def _make_gate(in_dim: int, hidden_dim: int, out_dim: int) -> nn.Sequential:
     )
 
 
+def _make_zero_init_head(in_dim: int, hidden_dim: int, out_dim: int) -> nn.Sequential:
+    head = nn.Sequential(
+        nn.LayerNorm(in_dim),
+        nn.Linear(in_dim, hidden_dim),
+        nn.GELU(),
+        nn.Linear(hidden_dim, out_dim),
+    )
+    nn.init.zeros_(head[-1].weight)
+    nn.init.zeros_(head[-1].bias)
+    return head
+
+
 def _gate_bias_from_init(value: float) -> float:
     value = min(max(float(value), 1e-4), 1.0 - 1e-4)
     return math.log(value / (1.0 - value))
@@ -134,6 +146,15 @@ class PatchSpectralAdapter(nn.Module):
         use_gate: bool = False,
         gate_hidden_dim: int = 0,
         gate_init: float = 0.5,
+        use_case_scale: bool = False,
+        case_scale_hidden_dim: int = 32,
+        use_hotspot_scale: bool = False,
+        hotspot_scale_hidden_dim: int = 32,
+        use_hotspot_mask: bool = False,
+        hotspot_mask_hidden_dim: int = 32,
+        hotspot_mask_init: float = 0.9,
+        secondary_k: int = 0,
+        crash_knn_normal_weight: float = 0.0,
         freq_mixer: str = "mlp",
         freq_mixer_kernel: int = 3,
         use_coeff_stats: bool = False,
@@ -166,9 +187,20 @@ class PatchSpectralAdapter(nn.Module):
         self.use_gate = bool(use_gate)
         self.gate_hidden_dim = int(gate_hidden_dim) if int(gate_hidden_dim) > 0 else self.adapter_hidden_dim
         self.gate_init = float(gate_init)
+        self.use_case_scale = bool(use_case_scale)
+        self.case_scale_hidden_dim = int(case_scale_hidden_dim)
+        self.use_hotspot_scale = bool(use_hotspot_scale)
+        self.hotspot_scale_hidden_dim = int(hotspot_scale_hidden_dim)
+        self.use_hotspot_mask = bool(use_hotspot_mask)
+        self.hotspot_mask_hidden_dim = int(hotspot_mask_hidden_dim)
+        self.hotspot_mask_init = float(hotspot_mask_init)
+        self.secondary_k = int(secondary_k)
+        self.crash_knn_normal_weight = float(crash_knn_normal_weight)
         self.freq_mixer = str(freq_mixer)
         self.freq_mixer_kernel = int(freq_mixer_kernel)
         self.use_coeff_stats = bool(use_coeff_stats)
+        self._last_output_residual_stats: Dict[str, torch.Tensor] = {}
+        self._last_primary_indices: torch.Tensor | None = None
         self.cond_dim = self._infer_condition_dim(dynamics)
         self.drivaer_sdf_s0 = 0.006
         self.drivaer_sdf_s95 = 0.429
@@ -247,10 +279,37 @@ class PatchSpectralAdapter(nn.Module):
                 )
             else:
                 self.output_gate = None
+            if self.use_case_scale:
+                self.case_scale_head = _make_zero_init_head(
+                    self.z_dim + self.cond_dim,
+                    max(8, self.case_scale_hidden_dim),
+                    self.output_dim,
+                )
+            else:
+                self.case_scale_head = None
+            if self.use_hotspot_scale:
+                self.hotspot_scale_head = _make_zero_init_head(
+                    self.z_dim + self.hidden_dim,
+                    max(8, self.hotspot_scale_hidden_dim),
+                    self.output_dim,
+                )
+            else:
+                self.hotspot_scale_head = None
+            if self.use_hotspot_mask:
+                self.hotspot_mask_head = _make_gate(
+                    self.z_dim + self.hidden_dim,
+                    max(8, self.hotspot_mask_hidden_dim),
+                    self.output_dim,
+                )
+            else:
+                self.hotspot_mask_head = None
         else:
             self.output_head = None
             self.register_parameter("output_alpha", None)
             self.output_gate = None
+            self.case_scale_head = None
+            self.hotspot_scale_head = None
+            self.hotspot_mask_head = None
         if self.output_mode == "output_residual" and self.dynamics == "drivAerml":
             self.drivaer_surface_output_head = nn.Sequential(
                 nn.LayerNorm(self.z_dim),
@@ -328,6 +387,9 @@ class PatchSpectralAdapter(nn.Module):
         if self.output_gate is not None:
             nn.init.constant_(self.output_gate[-1].weight, 0.0)
             nn.init.constant_(self.output_gate[-1].bias, gate_bias)
+        if self.hotspot_mask_head is not None:
+            nn.init.constant_(self.hotspot_mask_head[-1].weight, 0.0)
+            nn.init.constant_(self.hotspot_mask_head[-1].bias, _gate_bias_from_init(self.hotspot_mask_init))
         if self.output_head is not None:
             nn.init.xavier_uniform_(self.output_head[-1].weight)
             nn.init.zeros_(self.output_head[-1].bias)
@@ -378,26 +440,51 @@ class PatchSpectralAdapter(nn.Module):
             return self.crash_stream_weight * stream + self.crash_perp_weight * perp
         return rel.pow(2).sum(dim=-1)
 
-    def _chunked_knn(self, coords: torch.Tensor) -> torch.Tensor:
+    def _chunked_knn(
+        self,
+        coords: torch.Tensor,
+        aligned_pos: torch.Tensor | None = None,
+        k_override: int | None = None,
+    ) -> torch.Tensor:
         bsz, n_points, _ = coords.shape
+        patch_k = int(k_override) if k_override is not None and int(k_override) > 0 else self.k
         all_indices = []
         for batch_idx in range(bsz):
             coord = coords[batch_idx]
             candidate_idx = self._candidate_indices(n_points, coord.device)
             candidate_coord = coord[candidate_idx]
+            aligned_vectors = None
+            candidate_normal = None
+            if aligned_pos is not None and aligned_pos.shape[-1] >= 5:
+                aligned_vectors = aligned_pos[batch_idx, :, 4:7]
+                candidate_normal = aligned_vectors[candidate_idx, :1]
             chunks = []
             for start in range(0, n_points, self.knn_chunk_size):
                 stop = min(start + self.knn_chunk_size, n_points)
                 row_idx = torch.arange(start, stop, device=coord.device)
                 metric = self._rank_metric(coord[start:stop], candidate_coord)
+                if (
+                    self.dynamics == "crash"
+                    and self.crash_knn_normal_weight > 0.0
+                    and aligned_vectors is not None
+                    and candidate_normal is not None
+                ):
+                    center_normal = aligned_vectors[start:stop, :1]
+                    normal_diff = (candidate_normal[None, :, :] - center_normal[:, None, :]).abs().squeeze(-1)
+                    metric = metric + self.crash_knn_normal_weight * normal_diff
                 self_mask = row_idx[:, None] == candidate_idx[None, :]
                 metric = metric.masked_fill(self_mask, float("inf"))
-                neighbor_k = min(max(self.k - 1, 0), candidate_idx.numel())
+                neighbor_k = min(max(patch_k - 1, 0), candidate_idx.numel())
                 neighbor_idx = torch.topk(metric, k=neighbor_k, dim=-1, largest=False).indices
                 neighbor_idx = candidate_idx[neighbor_idx]
+                if self.dynamics == "crash" and "streamknn" in self.feature_mode and neighbor_idx.numel() > 0:
+                    neighbor_coord = coord[neighbor_idx]
+                    rel_x = neighbor_coord[:, :, 0] - coord[start:stop, None, 0]
+                    order = torch.argsort(rel_x, dim=-1)
+                    neighbor_idx = torch.gather(neighbor_idx, dim=1, index=order)
                 indices = torch.cat([row_idx[:, None], neighbor_idx], dim=-1)
-                if indices.shape[-1] < self.k:
-                    pad = row_idx[:, None].expand(-1, self.k - indices.shape[-1])
+                if indices.shape[-1] < patch_k:
+                    pad = row_idx[:, None].expand(-1, patch_k - indices.shape[-1])
                     indices = torch.cat([indices, pad], dim=-1)
                 chunks.append(indices)
             all_indices.append(torch.cat(chunks, dim=0))
@@ -692,6 +779,39 @@ class PatchSpectralAdapter(nn.Module):
         return self._pad_q(q)
 
     def _build_q_crash(self, parts: Dict[str, torch.Tensor]) -> torch.Tensor:
+        stream_pos = parts["patch_coords"][:, :, :, :1]
+        patch_perp = parts["patch_coords"][:, :, :, 1:].pow(2).sum(dim=-1, keepdim=True).sqrt()
+        normal_impact = parts["patch_vectors"][:, :, :, :1]
+        prompt_extra = parts["patch_prompt"][:, :, :, 3:4]
+
+        if self.feature_mode == "crash_impact_geom":
+            q = torch.cat(
+                [
+                    parts["rel_coords"],
+                    parts["vector_delta"],
+                    stream_pos,
+                    patch_perp,
+                    normal_impact,
+                    prompt_extra,
+                ],
+                dim=-1,
+            )
+            return self._pad_q(q)
+
+        if self.feature_mode in {"crash_impact_prompt", "crash_impact_prompt_streamknn"}:
+            q = torch.cat(
+                [
+                    parts["rel_coords"],
+                    parts["patch_vectors"],
+                    parts["vector_delta"],
+                    stream_pos,
+                    patch_perp,
+                    prompt_extra,
+                ],
+                dim=-1,
+            )
+            return self._pad_q(q)
+
         q = torch.cat(
             [
                 parts["rel_coords"],
@@ -800,8 +920,10 @@ class PatchSpectralAdapter(nn.Module):
         self,
         z: torch.Tensor,
         hidden: torch.Tensor | None = None,
+        cond: torch.Tensor | None = None,
         return_gate: bool = False,
     ) -> torch.Tensor | Tuple[torch.Tensor, torch.Tensor | None]:
+        self._last_output_residual_stats = {}
         if self.output_head is None or self.output_alpha is None:
             if self.dynamics != "drivAerml":
                 raise RuntimeError("PatchSpectralAdapter output_residual called while output_mode != output_residual.")
@@ -830,6 +952,29 @@ class PatchSpectralAdapter(nn.Module):
                 return delta, gate
             return delta
         delta = self.output_alpha * self.output_head(z)
+        if self.case_scale_head is not None:
+            pooled_z = z.mean(dim=1)
+            if cond is not None:
+                cond_feat = self._condition_features(cond, dtype=z.dtype, device=z.device)
+            else:
+                cond_feat = z.new_zeros(z.shape[0], self.cond_dim)
+            case_scale = 1.0 + 0.25 * torch.tanh(self.case_scale_head(torch.cat([pooled_z, cond_feat], dim=-1)))
+            delta = delta * case_scale.unsqueeze(1)
+            self._last_output_residual_stats["patch_spectral_case_scale_mean"] = case_scale.mean().detach()
+        if self.hotspot_scale_head is not None:
+            if hidden is None:
+                hidden = z.new_zeros(*z.shape[:-1], self.hidden_dim)
+            hotspot_scale = 1.0 + 0.25 * torch.tanh(self.hotspot_scale_head(torch.cat([z, hidden], dim=-1)))
+            delta = delta * hotspot_scale
+            self._last_output_residual_stats["patch_spectral_hotspot_scale_mean"] = hotspot_scale.mean().detach()
+        if self.hotspot_mask_head is not None:
+            if hidden is None:
+                hidden = z.new_zeros(*z.shape[:-1], self.hidden_dim)
+            hotspot_logits = self.hotspot_mask_head(torch.cat([z, hidden], dim=-1))
+            hotspot_logits = hotspot_logits - hotspot_logits.mean(dim=1, keepdim=True)
+            hotspot_mask = torch.sigmoid(hotspot_logits + _gate_bias_from_init(self.hotspot_mask_init))
+            delta = delta * hotspot_mask
+            self._last_output_residual_stats["patch_spectral_hotspot_mask_mean"] = hotspot_mask.mean().detach()
         gate = None
         if self.output_gate is not None:
             if hidden is None:
@@ -846,6 +991,7 @@ class PatchSpectralAdapter(nn.Module):
         cond: torch.Tensor,
         prompt: torch.Tensor | None = None,
     ) -> Tuple[torch.Tensor, Dict[str, torch.Tensor]]:
+        self._last_primary_indices = None
         rotation = build_condition_frame(cond, self.dynamics, dtype=pos.dtype, device=pos.device)
         aligned_pos = transform_position_features(pos, rotation)
         dct = self.dct.to(device=pos.device, dtype=pos.dtype)
@@ -908,7 +1054,8 @@ class PatchSpectralAdapter(nn.Module):
             return z, stats
 
         with torch.no_grad():
-            indices = self._chunked_knn(aligned_pos[:, :, :3])
+            indices = self._chunked_knn(aligned_pos[:, :, :3], aligned_pos=aligned_pos)
+        self._last_primary_indices = indices
         parts = self._patch_components(aligned_pos, indices, prompt=prompt)
         raw_parts = self._patch_components(pos, indices, prompt=prompt)
 
@@ -970,6 +1117,28 @@ class PatchSpectralAdapter(nn.Module):
                 self.wave_freq_alpha,
             )
             z = self._pool_crash(q_out)
+            if self.secondary_k > 0 and self.secondary_k != self.k:
+                with torch.no_grad():
+                    indices_secondary = self._chunked_knn(
+                        aligned_pos[:, :, :3],
+                        aligned_pos=aligned_pos,
+                        k_override=self.secondary_k,
+                    )
+                parts_secondary = self._patch_components(aligned_pos, indices_secondary, prompt=prompt)
+                q_secondary = self._build_q_crash(parts_secondary)
+                haar_secondary = _build_haar_matrix(self.secondary_k, dtype=pos.dtype).to(device=pos.device)
+                q_secondary_out, delta_coeff_secondary, _ = self._adapt_coeff(
+                    q_secondary,
+                    cond,
+                    haar_secondary,
+                    self.wave_norm,
+                    self.wave_adapter,
+                    self.wave_freq_mixer,
+                    self.wave_freq_alpha,
+                )
+                z_secondary = self._pool_crash(q_secondary_out)
+                z = 0.5 * (z + z_secondary)
+                delta_coeff = 0.5 * (delta_coeff.pow(2).mean() + delta_coeff_secondary.pow(2).mean())
             mode_id = pos.new_tensor(2.0)
         else:
             q = self._build_q_default(parts)
@@ -995,6 +1164,32 @@ class PatchSpectralAdapter(nn.Module):
             "patch_spectral_mode": mode_id.detach(),
         }
         return z, stats
+
+    def smooth_point_values(self, values: torch.Tensor) -> torch.Tensor:
+        """Average point values over the primary patch neighborhood from the latest encode call."""
+        if self._last_primary_indices is None:
+            raise RuntimeError("Patch neighborhoods are unavailable; call the adapter before smoothing values.")
+        if values.shape[:2] != self._last_primary_indices.shape[:2]:
+            raise ValueError(
+                "Point values and cached patch neighborhoods must share batch/point dimensions: "
+                f"values={tuple(values.shape)}, indices={tuple(self._last_primary_indices.shape)}."
+            )
+        return self._gather_patch(values, self._last_primary_indices).mean(dim=2)
+
+    def point_value_patches(self, values: torch.Tensor, max_centers: int = 0) -> torch.Tensor:
+        """Gather values on the latest primary neighborhoods, optionally at evenly sampled centers."""
+        if self._last_primary_indices is None:
+            raise RuntimeError("Patch neighborhoods are unavailable; call the adapter before gathering values.")
+        indices = self._last_primary_indices
+        if max_centers > 0 and indices.shape[1] > max_centers:
+            centers = torch.linspace(
+                0,
+                indices.shape[1] - 1,
+                steps=max_centers,
+                device=indices.device,
+            ).round().long()
+            indices = indices[:, centers]
+        return self._gather_patch(values, indices)
 
     def forward(
         self,
